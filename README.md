@@ -67,10 +67,27 @@ attached to the bundle.
 
 To uninstall the application and the driver: `./uninstall.sh`.
 
+## Text mode
+
+The same mixer runs in a terminal, with the same configuration file:
+
+```sh
+/Applications/MacMixer.app/Contents/MacOS/macmixer --tui
+```
+
+Arrows select a channel and move its level, `Enter` picks the source or the output
+device, `m`/`s` mute and solo, `1`-`9` toggle the sends, `i`/`o` add channels, `,`
+opens the settings and `?` lists every key. The mouse works too (click, wheel,
+double click in a meter for 0 dB).
+
+Run either the window or the text mode, not both at once: they would fight over the
+virtual devices. macOS asks for the microphone and audio-capture permissions on behalf
+of the terminal application.
+
 ## Layout
 
 - `src/` — the application (`engine.rs` mixing and device I/O, `tap.rs` application
-  capture, `vdev.rs` driver client, `main.rs` user interface).
+  capture, `vdev.rs` driver client, `main.rs` application state and window, `tui.rs` text mode).
 - `driver/` — the virtual audio driver, a CoreAudio AudioServerPlugIn
   (`cargo test -p macmixer-driver` runs its tests).
 

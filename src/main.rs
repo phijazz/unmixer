@@ -3,6 +3,7 @@
 mod aggregate;
 mod engine;
 mod tap;
+mod tui;
 mod vdev;
 
 use std::path::PathBuf;
@@ -199,6 +200,7 @@ enum Action {
     AddBus,
     RemoveStrip(usize),
     Reconnect(usize),
+    SetSource(usize, SourceCfg),
     RemoveBus(usize),
     ReopenBus(usize),
     ToggleVirtual(usize),
@@ -546,6 +548,60 @@ impl App {
             self.open_virtual(j);
         }
         self.reconnect_all();
+    }
+
+    fn apply(&mut self, action: Action) {
+        match action {
+            Action::AddStrip => {
+                let n = self.strips.len() + 1;
+                let mut sends = vec![false; self.buses.len()];
+                sends[0] = true;
+                self.add_strip(StripCfg {
+                    name: format!("Input {n}"),
+                    source: SourceCfg::None,
+                    db: 0.0,
+                    pan: 0.0,
+                    mute: false,
+                    solo: false,
+                    sends,
+                    mute_direct: true,
+                });
+            }
+            Action::AddBus => {
+                let n = self.buses.len() + 1;
+                self.add_bus(BusCfg { name: format!("Output {n}"), device: None, db: 0.0, mute: false, hw_off: false, vslot: None });
+            }
+            Action::RemoveStrip(i) => self.remove_strip(i),
+            Action::Reconnect(i) => {
+                self.apps = tap::list_apps();
+                self.connect(i);
+            }
+            Action::SetSource(i, src) => {
+                let s = &mut self.strips[i];
+                if s.cfg.name.starts_with("Input") || s.cfg.name.is_empty() {
+                    if let SourceCfg::App { name, .. } | SourceCfg::Device { name, .. } = &src {
+                        s.cfg.name = name.clone();
+                    }
+                }
+                s.cfg.source = src;
+                self.apps = tap::list_apps();
+                self.connect(i);
+            }
+            Action::RemoveBus(j) => self.remove_bus(j),
+            Action::ReopenBus(j) => {
+                self.open_bus_output(j);
+                self.reconnect_all();
+            }
+            Action::ToggleVirtual(j) => self.toggle_virtual(j),
+            Action::VirtualRate(r) => {
+                self.vdev_rate = r;
+                for j in 0..self.buses.len() {
+                    self.buses[j].vrate_set = false;
+                    self.open_virtual(j);
+                }
+            }
+            Action::Latency(f) => self.set_latency(f),
+        }
     }
 
     /// Travail périodique : paramètres → threads audio, vu-mètres, rescans, sauvegarde.
@@ -1018,13 +1074,7 @@ impl eframe::App for App {
                                         .inner
                                         .flatten();
                                     if let Some(src) = picked {
-                                        if s.cfg.name.starts_with("Input") || s.cfg.name.is_empty() {
-                                            if let SourceCfg::App { name, .. } | SourceCfg::Device { name, .. } = &src {
-                                                s.cfg.name = name.clone();
-                                            }
-                                        }
-                                        s.cfg.source = src;
-                                        action = Some(Action::Reconnect(i));
+                                        action = Some(Action::SetSource(i, src));
                                     }
                                     options_area(ui, |ui| {
                                         if matches!(s.cfg.source, SourceCfg::App { .. })
@@ -1072,46 +1122,8 @@ impl eframe::App for App {
             });
         });
 
-        match action {
-            Some(Action::AddStrip) => {
-                let n = self.strips.len() + 1;
-                let mut sends = vec![false; self.buses.len()];
-                sends[0] = true;
-                self.add_strip(StripCfg {
-                    name: format!("Input {n}"),
-                    source: SourceCfg::None,
-                    db: 0.0,
-                    pan: 0.0,
-                    mute: false,
-                    solo: false,
-                    sends,
-                    mute_direct: true,
-                });
-            }
-            Some(Action::AddBus) => {
-                let n = self.buses.len() + 1;
-                self.add_bus(BusCfg { name: format!("Output {n}"), device: None, db: 0.0, mute: false, hw_off: false, vslot: None });
-            }
-            Some(Action::RemoveStrip(i)) => self.remove_strip(i),
-            Some(Action::Reconnect(i)) => {
-                self.apps = tap::list_apps();
-                self.connect(i);
-            }
-            Some(Action::RemoveBus(j)) => self.remove_bus(j),
-            Some(Action::ReopenBus(j)) => {
-                self.open_bus_output(j);
-                self.reconnect_all();
-            }
-            Some(Action::ToggleVirtual(j)) => self.toggle_virtual(j),
-            Some(Action::VirtualRate(r)) => {
-                self.vdev_rate = r;
-                for j in 0..self.buses.len() {
-                    self.buses[j].vrate_set = false;
-                    self.open_virtual(j);
-                }
-            }
-            Some(Action::Latency(f)) => self.set_latency(f),
-            None => {}
+        if let Some(a) = action {
+            self.apply(a);
         }
         if let Some(path) = self.shot.clone() {
             match self.shot_state.load(Relaxed) {
@@ -1186,6 +1198,20 @@ fn main() -> eframe::Result {
                 }
             }
             None => println!("driver not loaded"),
+        }
+        return Ok(());
+    }
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(k) = args.iter().position(|a| a == "--tui-dump") {
+        // Prints one frame of the text interface (UI tests): --tui-dump <columns> <rows>
+        let size = |n: usize, default: u16| args.get(k + n).and_then(|v| v.parse().ok()).unwrap_or(default);
+        print!("{}", tui::dump(App::new(), size(1, 100), size(2, 30)));
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--tui" || a == "-t") {
+        if let Err(e) = tui::run(App::new()) {
+            eprintln!("macmixer: {e}");
+            std::process::exit(1);
         }
         return Ok(());
     }
