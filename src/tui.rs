@@ -688,9 +688,14 @@ pub fn run(mut app: App) -> io::Result<()> {
         if let Err(e) = terminal.draw(|f| draw(f, &app, &mut ui)) {
             break Err(e);
         }
-        let deadline = Instant::now() + Duration::from_millis(33);
-        // Handle everything that arrives before the next frame.
+        // Ten frames per second are enough for the meters; a key or the mouse
+        // redraws at once.
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let mut handled = false;
         loop {
+            if handled && !event::poll(Duration::ZERO).unwrap_or(false) {
+                break;
+            }
             let wait = deadline.saturating_duration_since(Instant::now());
             match event::poll(wait) {
                 Ok(false) => break,
@@ -702,12 +707,16 @@ pub fn run(mut app: App) -> io::Result<()> {
                             on_key(&mut app, &mut ui, k);
                         }
                     }
+                    // Pointer movement alone changes nothing: no redraw.
+                    Ok(Event::Mouse(m)) if matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_)) => continue,
                     Ok(Event::Mouse(m)) => on_mouse(&mut app, &mut ui, m),
-                    Ok(_) => {}
+                    Ok(Event::Resize(..)) => {}
+                    Ok(_) => continue,
                     Err(_) => ui.quit = true,
                 },
                 Err(_) => ui.quit = true,
             }
+            handled = true;
             if ui.quit {
                 break;
             }

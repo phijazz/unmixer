@@ -732,13 +732,17 @@ struct Meter {
     hold_at: [Option<Instant>; 2],
     max: f32,
     max_at: Option<Instant>,
+    updated: Option<Instant>,
 }
 
 impl Meter {
     /// `auto_reset`: forget the numeric peak once it is older than this.
     fn update(&mut self, pk: [f32; 2], auto_reset: Option<Duration>) {
+        // Same fall speed whatever the refresh rate (0.88 per 33 ms).
+        let dt = self.updated.replace(Instant::now()).map_or(0.033, |t| t.elapsed().as_secs_f32());
+        let fall = 0.88f32.powf((dt / 0.033).min(30.0));
         for i in 0..2 {
-            self.level[i] = pk[i].max(self.level[i] * 0.88);
+            self.level[i] = pk[i].max(self.level[i] * fall);
             let expired = self.hold_at[i].is_none_or(|t| t.elapsed() > Duration::from_millis(1500));
             if pk[i] >= self.hold[i] || expired {
                 self.hold[i] = self.level[i];
