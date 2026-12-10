@@ -16,7 +16,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use ratatui::{Frame, Terminal};
 
-use crate::engine::BUFFER_FRAMES;
+use crate::params::BUFFER_FRAMES;
 use crate::{
     db_to_pos, pos_to_db, short, to_db, Action, App, Meter, SourceCfg, BUFFER_CHOICES, MAX_BUSES, MAX_DB, MIN_DB,
     SCALE, VDEV_RATES,
@@ -138,8 +138,10 @@ fn views(app: &App, w: usize) -> Vec<View<'_>> {
             warn_line(&b.verr, w)
         } else if b.cfg.vslot.is_some() {
             Line::raw(if b.agg.is_some() { "[x] Virt.+" } else { "[x] Virt." })
-        } else {
+        } else if cfg!(target_os = "macos") {
             Line::raw("[ ] Virt.")
+        } else {
+            Line::raw("")
         };
         v.push(View {
             title: format!("{}:{}", j + 1, b.cfg.name),
@@ -299,16 +301,22 @@ fn cursor_lines<'a>(items: impl Iterator<Item = String>, cur: usize) -> Vec<Line
         .collect()
 }
 
-fn settings_items(app: &App) -> Vec<String> {
+/// Settings shown here: (index understood by `change_setting`, text).
+fn settings_items(app: &App) -> Vec<(usize, String)> {
     let frames = BUFFER_FRAMES.load(Relaxed);
     let check = |on: bool| if on { "[x]" } else { "[ ]" };
-    vec![
-        format!("Latency                        < {frames} frames (~{:.1} ms) >", frames as f32 / 48.0),
-        format!("Virtual device sample rate     < {:.1} kHz >", app.vdev_rate as f32 / 1000.0),
-        format!("Couple with the system output  {}", check(app.couple)),
-        format!("Peak auto-reset                {}", check(app.peak_auto)),
-        format!("Peak reset after               < {:.1} s >", app.peak_secs),
-    ]
+    let mut items = vec![
+        (0, format!("Latency                        < {frames} frames (~{:.1} ms) >", frames as f32 / 48.0)),
+        (1, format!("Virtual device sample rate     < {:.1} kHz >", app.vdev_rate as f32 / 1000.0)),
+        (2, format!("Couple with the system output  {}", check(app.couple))),
+        (3, format!("Peak auto-reset                {}", check(app.peak_auto))),
+        (4, format!("Peak reset after               < {:.1} s >", app.peak_secs)),
+    ];
+    if !cfg!(target_os = "macos") {
+        // Latency belongs to the audio server, and there are no virtual devices.
+        items.retain(|(k, _)| *k >= 3);
+    }
+    items
 }
 
 const HELP: [&str; 19] = [
@@ -342,7 +350,7 @@ fn draw(f: &mut Frame, app: &App, ui: &mut Ui) {
     let total = n_in + app.buses.len();
     ui.sel = ui.sel.min(total.saturating_sub(1));
 
-    let driver = if app.driver.is_some() { "" } else { " · virtual driver not installed" };
+    let driver = if app.driver.is_some() || !cfg!(target_os = "macos") { "" } else { " · virtual driver not installed" };
     let head = format!(
         " MacMixer · {} input{} · {} output{} · {} frames{driver}",
         n_in,
@@ -392,7 +400,7 @@ fn draw(f: &mut Frame, app: &App, ui: &mut Ui) {
             popup(f, title, cursor_lines(items.iter().map(|(t, _)| t.clone()), *cur), Some(*cur));
         }
         Mode::Settings(cur) => {
-            let mut lines = cursor_lines(settings_items(app).into_iter(), *cur);
+            let mut lines = cursor_lines(settings_items(app).into_iter().map(|(_, text)| text), *cur);
             lines.push(Line::raw(""));
             lines.push(Line::styled(" ↑↓ select   ←→ change   Esc close ", Style::new().fg(Color::DarkGray)));
             popup(f, "Settings", lines, Some(*cur));
@@ -408,14 +416,9 @@ fn draw(f: &mut Frame, app: &App, ui: &mut Ui) {
 
 fn source_items(app: &App) -> Vec<(String, Pick)> {
     let mut items = vec![("None".to_string(), Pick::Source(SourceCfg::None))];
-    for (name, ch) in &app.in_devs {
-        for c in (0..ch.saturating_sub(1)).step_by(2) {
-            let src = SourceCfg::Device { name: name.clone(), left: c, right: Some(c + 1) };
-            items.push((format!("{name} · Stereo {}-{}", c + 1, c + 2), Pick::Source(src)));
-        }
-        for c in 0..*ch {
-            let src = SourceCfg::Device { name: name.clone(), left: c, right: None };
-            items.push((format!("{name} · Mono {}", c + 1), Pick::Source(src)));
+    for (d, (name, ch)) in app.in_devs.iter().enumerate() {
+        for (label, src) in crate::channel_sources(name, *ch, app.in_ports.get(d)) {
+            items.push((format!("{name} · {label}"), Pick::Source(src)));
         }
     }
     for a in &app.apps {
@@ -427,7 +430,7 @@ fn source_items(app: &App) -> Vec<(String, Pick)> {
 
 fn device_items(app: &App) -> Vec<(String, Pick)> {
     let mut items = vec![
-        ("None (virtual device only)".to_string(), Pick::Device(None)),
+        ((if cfg!(target_os = "macos") { "None (virtual device only)" } else { "None (not connected)" }).to_string(), Pick::Device(None)),
         ("System output".to_string(), Pick::Device(Some(None))),
     ];
     for d in &app.out_devs {
@@ -511,13 +514,13 @@ fn on_key(app: &mut App, ui: &mut Ui, key: KeyEvent) {
         Mode::Settings(cur) => match key.code {
             KeyCode::Esc | KeyCode::Char('q' | ',') => {}
             KeyCode::Up | KeyCode::Char('k') => ui.mode = Mode::Settings(cur.saturating_sub(1)),
-            KeyCode::Down | KeyCode::Char('j') => ui.mode = Mode::Settings((cur + 1).min(4)),
+            KeyCode::Down | KeyCode::Char('j') => ui.mode = Mode::Settings((cur + 1).min(settings_items(app).len() - 1)),
             KeyCode::Left | KeyCode::Char('h') => {
-                change_setting(app, cur, false);
+                change_setting(app, settings_items(app)[cur].0, false);
                 ui.mode = Mode::Settings(cur);
             }
             KeyCode::Right | KeyCode::Char('l' | ' ') | KeyCode::Enter => {
-                change_setting(app, cur, true);
+                change_setting(app, settings_items(app)[cur].0, true);
                 ui.mode = Mode::Settings(cur);
             }
             _ => ui.mode = Mode::Settings(cur),
@@ -603,7 +606,7 @@ fn on_key(app: &mut App, ui: &mut Ui, key: KeyEvent) {
                 }
                 KeyCode::Enter => {
                     ui.mode = if ui.sel < n_in {
-                        app.apps = crate::tap::list_apps();
+                        app.apps = crate::backend::list_apps();
                         Mode::List { title: "Source", items: source_items(app), cur: 0 }
                     } else {
                         Mode::List { title: "Output device", items: device_items(app), cur: 0 }
@@ -636,7 +639,9 @@ fn on_key(app: &mut App, ui: &mut Ui, key: KeyEvent) {
                 }
                 KeyCode::Char('v') => {
                     let j = ui.sel - n_in;
-                    if app.driver.is_some() || app.buses[j].cfg.vslot.is_some() {
+                    if !cfg!(target_os = "macos") {
+                        ui.msg = "Not needed here: the output's ports are already visible to every application.".into();
+                    } else if app.driver.is_some() || app.buses[j].cfg.vslot.is_some() {
                         app.apply(Action::ToggleVirtual(j));
                     } else {
                         ui.msg = "The MacMixer audio driver is not installed. Run ./install.sh to install it.".into();
@@ -740,6 +745,13 @@ pub fn dump(mut app: App, width: u16, height: u16) -> String {
             "source" => Mode::List { title: "Source", items: source_items(&app), cur: 0 },
             _ => Mode::Normal,
         };
+    }
+    // MACMIXER_TUI_WAIT=<ms>: let the mixer run for a while first (meters, connections).
+    let wait = std::env::var("MACMIXER_TUI_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let until = Instant::now() + Duration::from_millis(wait);
+    while Instant::now() < until {
+        app.tick();
+        std::thread::sleep(Duration::from_millis(100));
     }
     app.tick();
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");

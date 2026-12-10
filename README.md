@@ -4,6 +4,9 @@ An audio mixer for macOS in the spirit of [jack_mixer](https://rdio.space/jackmi
 written in Rust and built directly on CoreAudio — no JACK and no third-party virtual
 audio driver required.
 
+It also runs on Linux and FreeBSD, as a JACK client (JACK itself, or PipeWire through
+its JACK interface): see [Linux and FreeBSD](#linux-and-freebsd).
+
 ## Features
 
 - **Input channels** with fader, balance, mute, solo, stereo meter with peak hold and a
@@ -67,6 +70,32 @@ attached to the bundle.
 
 To uninstall the application and the driver: `./uninstall.sh`.
 
+## Linux and FreeBSD
+
+There the mixer is a JACK client named `MacMixer`: every input channel has two input
+ports, every output channel two output ports. The source menu lists the other clients'
+ports and connects them; the output menu connects an output channel to the system
+playback ports or to another client. Connections can also be made from any patchbay
+(qpwgraph, QjackCtl, Carla…): MacMixer wires a channel when its source is chosen or
+(re)appears, and leaves it alone afterwards.
+
+The macOS-only features are absent: application capture (applications already are
+clients that can be picked as sources), virtual devices (the output ports are visible
+to every application), and the latency setting (it belongs to the audio server).
+
+Build and run:
+
+```sh
+cargo build --release
+target/release/macmixer          # window
+target/release/macmixer --tui    # text mode
+```
+
+Needed at run time: a JACK library — `pipewire-jack` with PipeWire, or `jack2`. The
+configuration is kept in `~/.config/macmixer/config.json`.
+
+Tested on Linux with PipeWire. The FreeBSD build has not been tried yet.
+
 ## Text mode
 
 The same mixer runs in a terminal, with the same configuration file:
@@ -74,6 +103,8 @@ The same mixer runs in a terminal, with the same configuration file:
 ```sh
 /Applications/MacMixer.app/Contents/MacOS/macmixer --tui
 ```
+
+The display is refreshed ten times per second.
 
 Arrows select a channel and move its level, `Enter` picks the source or the output
 device, `m`/`s` mute and solo, `1`-`9` toggle the sends, `i`/`o` add channels, `,`
@@ -87,7 +118,8 @@ of the terminal application.
 ## Layout
 
 - `src/` — the application (`engine.rs` mixing and device I/O, `tap.rs` application
-  capture, `vdev.rs` driver client, `main.rs` application state and window, `tui.rs` text mode).
+  capture, `vdev.rs` driver client, `mac.rs` the macOS
+  backend, `jack.rs` the JACK/PipeWire backend, `main.rs` the window, `tui.rs` text mode).
 - `driver/` — the virtual audio driver, a CoreAudio AudioServerPlugIn
   (`cargo test -p macmixer-driver` runs its tests).
 

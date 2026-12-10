@@ -1,18 +1,32 @@
-//! MacMixer — un mixeur façon jack_mixer pour macOS, sur CoreAudio.
+//! MacMixer — a jack_mixer-style mixer: CoreAudio on macOS, JACK or PipeWire on Linux and FreeBSD.
 
+#[cfg(target_os = "macos")]
 mod aggregate;
+#[cfg(target_os = "macos")]
 mod engine;
+#[cfg(not(target_os = "macos"))]
+mod jack;
+#[cfg(target_os = "macos")]
+mod mac;
+mod params;
+#[cfg(target_os = "macos")]
 mod tap;
 mod tui;
+#[cfg(target_os = "macos")]
 mod vdev;
+
+#[cfg(not(target_os = "macos"))]
+use jack as backend;
+#[cfg(target_os = "macos")]
+use mac as backend;
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use engine::{Bus, BusInput, StripParams, Target, ANY_SOLO, BUFFER_FRAMES, VIRTUAL_PREFIX};
+use backend::{App, VIRTUAL_PREFIX};
+use params::BUFFER_FRAMES;
 use serde::{Deserialize, Serialize};
 
 const MIN_DB: f32 = -70.0;
@@ -121,17 +135,16 @@ impl Default for Config {
     }
 }
 
-/// The driver's plug-in object, unless MACMIXER_NO_DRIVER is set (used for UI tests).
-fn find_driver() -> Option<u32> {
-    if std::env::var_os("MACMIXER_NO_DRIVER").is_some() { None } else { vdev::plugin() }
-}
-
 fn config_path() -> PathBuf {
     if let Some(p) = std::env::var_os("MACMIXER_CONFIG") {
         return PathBuf::from(p);
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join("Library/Application Support/MacMixer/config.json")
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()));
+    if cfg!(target_os = "macos") {
+        return home.join("Library/Application Support/MacMixer/config.json");
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    base.join("macmixer/config.json")
 }
 
 fn db_to_gain(db: f32) -> f32 {
@@ -146,55 +159,8 @@ fn short(s: &str, max: usize) -> String {
     }
 }
 
-enum Handle {
-    Device(#[allow(dead_code)] cpal::Stream),
-    Tap(tap::TapSource),
-}
-
-struct Strip {
-    id: u64,
-    cfg: StripCfg,
-    params: Arc<StripParams>,
-    handle: Option<Handle>,
-    status: String,
-    meter: Meter,
-}
-
-struct BusUi {
-    cfg: BusCfg,
-    rt: Arc<Bus>,
-    stream: Option<cpal::Stream>,
-    dev_name: String,
-    err: String,
-    /// Second sink feeding this output's virtual device.
-    vrt: Option<Arc<Bus>>,
-    vstream: Option<cpal::Stream>,
-    verr: String,
-    /// Aggregate "system output + virtual device", for single-device applications.
-    agg: Option<Aggregate>,
-    /// Sample rates the two streams were opened at.
-    rate: u32,
-    vrate: u32,
-    /// The preferred rate has been given to the virtual device (done once; after that
-    /// MacMixer follows whatever rate the device is set to).
-    vrate_set: bool,
-    meter: Meter,
-}
-
-struct Aggregate {
-    id: u32,
-    /// (hardware device UID, virtual device name) it was built from.
-    key: (String, String),
-    name: String,
-    hw_name: String,
-}
-
-fn virtual_name(cfg: &BusCfg) -> String {
-    let name = cfg.name.replace(['\n', '\r'], " ");
-    let name = if name.trim().is_empty() { "Output" } else { name.trim() };
-    format!("{VIRTUAL_PREFIX}{name}")
-}
-
+// Some actions only mean something on macOS.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 enum Action {
     AddStrip,
     AddBus,
@@ -206,479 +172,6 @@ enum Action {
     ToggleVirtual(usize),
     VirtualRate(u32),
     Latency(u32),
-}
-
-struct App {
-    strips: Vec<Strip>,
-    buses: Vec<BusUi>,
-    in_devs: Vec<(String, u16)>,
-    out_devs: Vec<String>,
-    apps: Vec<tap::AppInfo>,
-    peak_auto: bool,
-    peak_secs: f32,
-    /// The virtual audio driver's plug-in object, when the driver is installed.
-    driver: Option<u32>,
-    vdev_rate: u32,
-    couple: bool,
-    /// MACMIXER_SCREENSHOT=<file.bmp>: save a picture of the window, then quit (UI tests).
-    shot: Option<String>,
-    shot_state: Arc<std::sync::atomic::AtomicU8>,
-    started: Instant,
-    last_scan: Instant,
-    last_save: Instant,
-    saved: String,
-    next_id: u64,
-}
-
-impl App {
-    fn new() -> Self {
-        let mut cfg: Config = std::fs::read_to_string(config_path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        if BUFFER_CHOICES.contains(&cfg.buffer) {
-            BUFFER_FRAMES.store(cfg.buffer, Relaxed);
-        }
-        if cfg.buses.is_empty() {
-            cfg.buses.push(BusCfg { name: "Main".into(), device: None, db: 0.0, mute: false, hw_off: false, vslot: None });
-        }
-        cfg.buses.truncate(MAX_BUSES);
-        let mut app = Self {
-            strips: vec![],
-            buses: vec![],
-            in_devs: engine::input_devices(),
-            out_devs: engine::output_devices(),
-            apps: tap::list_apps(),
-            peak_auto: cfg.peak_auto,
-            peak_secs: cfg.peak_secs.clamp(0.5, 60.0),
-            driver: find_driver(),
-            vdev_rate: if VDEV_RATES.contains(&cfg.vdev_rate) { cfg.vdev_rate } else { 48_000 },
-            couple: cfg.couple,
-            shot: std::env::var("MACMIXER_SCREENSHOT").ok(),
-            shot_state: Arc::default(),
-            started: Instant::now(),
-            last_scan: Instant::now(),
-            last_save: Instant::now(),
-            saved: String::new(),
-            next_id: 1,
-        };
-        if app.driver.is_some() {
-            aggregate::destroy_stale();
-        }
-        for b in cfg.buses {
-            app.add_bus(b);
-        }
-        for mut s in cfg.strips {
-            if s.sends.is_empty() {
-                s.sends.push(true);
-            }
-            app.add_strip(s);
-        }
-        app.saved = app.serialize();
-        app
-    }
-
-    fn serialize(&self) -> String {
-        let cfg = Config {
-            buffer: BUFFER_FRAMES.load(Relaxed),
-            peak_auto: self.peak_auto,
-            peak_secs: self.peak_secs,
-            vdev_rate: self.vdev_rate,
-            couple: self.couple,
-            buses: self.buses.iter().map(|b| b.cfg.clone()).collect(),
-            strips: self.strips.iter().map(|s| s.cfg.clone()).collect(),
-        };
-        serde_json::to_string_pretty(&cfg).unwrap_or_default()
-    }
-
-    fn save_if_changed(&mut self) {
-        let s = self.serialize();
-        if s != self.saved {
-            let path = config_path();
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if std::fs::write(&path, &s).is_ok() {
-                self.saved = s;
-            }
-        }
-    }
-
-    fn open_bus_output(&mut self, j: usize) {
-        let b = &mut self.buses[j];
-        b.stream = None;
-        b.err.clear();
-        if b.cfg.hw_off {
-            b.dev_name.clear();
-            return;
-        }
-        let target = match &b.cfg.device {
-            Some(name) => Target::Name(name),
-            None => Target::Default,
-        };
-        match engine::open_output(&target, b.rt.clone()) {
-            Ok((stream, name, rate)) => {
-                b.stream = Some(stream);
-                b.dev_name = name;
-                b.rate = rate;
-            }
-            Err(e) => {
-                b.dev_name = b.cfg.device.clone().unwrap_or_default();
-                b.err = e;
-            }
-        }
-    }
-
-    /// Starts playing an output channel into its virtual device.
-    fn open_virtual(&mut self, j: usize) {
-        let b = &mut self.buses[j];
-        b.vstream = None;
-        b.verr.clear();
-        let (Some(slot), Some(vrt)) = (b.cfg.vslot, b.vrt.clone()) else { return };
-        if self.driver.is_none() {
-            b.verr = "driver not installed".into();
-            return;
-        }
-        // The device appears a moment after it is requested; all of this is retried periodically.
-        let Some(current) = vdev::get_rate(slot) else {
-            b.verr = "virtual device starting…".into();
-            return;
-        };
-        if !b.vrate_set {
-            b.vrate_set = true;
-            if current != self.vdev_rate {
-                // Takes effect asynchronously; the stream is opened on the next retry.
-                vdev::set_rate(slot, self.vdev_rate);
-                b.verr = "virtual device starting…".into();
-                return;
-            }
-        }
-        match engine::open_output(&Target::Uid(&vdev::uid(slot)), vrt) {
-            Ok((stream, _, rate)) => {
-                b.vstream = Some(stream);
-                b.vrate = rate;
-            }
-            Err(_) => b.verr = "virtual device starting…".into(),
-        }
-    }
-
-    /// Tells the driver which virtual devices should exist (one per enabled output).
-    fn sync_virtual_devices(&mut self) {
-        let Some(plugin) = self.driver else { return };
-        let mut lines = vec![String::new(); vdev::MAX_DEVICES];
-        for b in &self.buses {
-            if let Some(slot) = b.cfg.vslot.filter(|&s| s < vdev::MAX_DEVICES) {
-                lines[slot] = virtual_name(&b.cfg);
-            }
-        }
-        let text = lines.join("\n");
-        if vdev::get_names(plugin).as_deref() != Some(&text) {
-            vdev::set_names(plugin, &text);
-        }
-    }
-
-    /// Keeps one aggregate "system output + virtual device" per virtual device, rebuilt
-    /// when the system output or the name changes.
-    fn sync_aggregates(&mut self) {
-        let default = if self.couple && self.driver.is_some() { aggregate::default_output() } else { None };
-        for b in &mut self.buses {
-            let desired = match (&default, b.cfg.vslot) {
-                // Only once the virtual device really exists.
-                (Some(d), Some(slot)) if vdev::get_rate(slot).is_some() => {
-                    Some((slot, (d.uid.clone(), virtual_name(&b.cfg)), d.name.clone()))
-                }
-                _ => None,
-            };
-            if b.agg.as_ref().map(|a| &a.key) == desired.as_ref().map(|d| &d.1) {
-                continue;
-            }
-            if let Some(a) = b.agg.take() {
-                aggregate::destroy(a.id);
-            }
-            if let Some((slot, key, hw_name)) = desired {
-                let name = format!("{} + {}", key.1, hw_name);
-                match aggregate::create(slot, &name, &key.0) {
-                    Ok(id) => b.agg = Some(Aggregate { id, key, name, hw_name }),
-                    Err(e) => b.verr = e,
-                }
-            }
-        }
-    }
-
-    fn toggle_virtual(&mut self, j: usize) {
-        if self.buses[j].cfg.vslot.is_some() {
-            let b = &mut self.buses[j];
-            if let Some(a) = b.agg.take() {
-                aggregate::destroy(a.id);
-            }
-            b.cfg.vslot = None;
-            b.vrt = None;
-            b.vstream = None;
-            b.verr.clear();
-        } else {
-            let used: Vec<usize> = self.buses.iter().filter_map(|b| b.cfg.vslot).collect();
-            let Some(slot) = (0..vdev::MAX_DEVICES).find(|s| !used.contains(s)) else { return };
-            let b = &mut self.buses[j];
-            b.cfg.vslot = Some(slot);
-            b.vrate_set = false;
-            b.vrt = Some(Bus::sharing(b.rt.params.clone(), j));
-        }
-        self.sync_virtual_devices();
-        self.open_virtual(j);
-        self.reconnect_all();
-    }
-
-    fn add_bus(&mut self, cfg: BusCfg) {
-        if self.buses.len() >= MAX_BUSES {
-            return;
-        }
-        let j = self.buses.len();
-        let rt = Bus::new(j);
-        let vrt = cfg.vslot.map(|_| Bus::sharing(rt.params.clone(), j));
-        self.buses.push(BusUi {
-            cfg,
-            rt,
-            stream: None,
-            dev_name: String::new(),
-            err: String::new(),
-            vrt,
-            vstream: None,
-            verr: String::new(),
-            agg: None,
-            rate: 0,
-            vrate: 0,
-            vrate_set: false,
-            meter: Meter::default(),
-        });
-        self.sync_virtual_devices();
-        self.open_bus_output(j);
-        self.open_virtual(j);
-        self.reconnect_all();
-    }
-
-    fn remove_bus(&mut self, j: usize) {
-        if let Some(a) = self.buses.remove(j).agg {
-            aggregate::destroy(a.id);
-        }
-        for (k, b) in self.buses.iter().enumerate() {
-            b.rt.index.store(k, Relaxed);
-            if let Some(v) = &b.vrt {
-                v.index.store(k, Relaxed);
-            }
-        }
-        for s in &mut self.strips {
-            if j < s.cfg.sends.len() {
-                s.cfg.sends.remove(j);
-            }
-        }
-        self.sync_virtual_devices();
-        self.reconnect_all();
-    }
-
-    /// Every running sink: the hardware output and/or the virtual device of each output.
-    fn sinks(&self) -> Vec<Arc<Bus>> {
-        self.buses
-            .iter()
-            .flat_map(|b| (!b.cfg.hw_off).then(|| b.rt.clone()).into_iter().chain(b.vrt.clone()))
-            .collect()
-    }
-
-    fn detach(&self, strip_id: u64) {
-        for b in &self.buses {
-            b.rt.inputs.lock().unwrap().retain(|x| x.strip_id != strip_id);
-            if let Some(v) = &b.vrt {
-                v.inputs.lock().unwrap().retain(|x| x.strip_id != strip_id);
-            }
-        }
-    }
-
-    fn add_strip(&mut self, cfg: StripCfg) {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.strips.push(Strip { id, cfg, params: StripParams::new(), handle: None, status: String::new(), meter: Meter::default() });
-        self.connect(self.strips.len() - 1);
-    }
-
-    fn remove_strip(&mut self, i: usize) {
-        let s = self.strips.remove(i);
-        self.detach(s.id);
-    }
-
-    fn reconnect_all(&mut self) {
-        for i in 0..self.strips.len() {
-            self.connect(i);
-        }
-    }
-
-    /// (Ré)ouvre la source d'une tranche et la branche sur tous les bus.
-    fn connect(&mut self, i: usize) {
-        let sinks = self.sinks();
-        let n = sinks.len();
-        self.detach(self.strips[i].id);
-        let n_outputs = self.buses.len();
-        let s = &mut self.strips[i];
-        s.cfg.sends.resize(n_outputs, false);
-        s.handle = None;
-        s.status.clear();
-        let res = match &s.cfg.source {
-            SourceCfg::None => return,
-            SourceCfg::Device { name, left, right } => {
-                engine::open_device_input(name, *left, *right, n).map(|(st, inp)| (Handle::Device(st), inp))
-            }
-            SourceCfg::App { bundle_id, .. } => match self.apps.iter().find(|a| &a.bundle_id == bundle_id) {
-                Some(a) => tap::open_tap(&a.objects, s.cfg.mute_direct, n).map(|(t, inp)| (Handle::Tap(t), inp)),
-                None => Err("app not running".into()),
-            },
-        };
-        match res {
-            Ok((h, inputs)) => {
-                for (sink, input) in sinks.iter().zip(inputs) {
-                    sink.inputs.lock().unwrap().push(BusInput { strip_id: s.id, params: s.params.clone(), input });
-                }
-                s.handle = Some(h);
-            }
-            Err(e) => s.status = e,
-        }
-    }
-
-    fn set_latency(&mut self, frames: u32) {
-        BUFFER_FRAMES.store(frames, Relaxed);
-        for j in 0..self.buses.len() {
-            self.open_bus_output(j);
-            self.open_virtual(j);
-        }
-        self.reconnect_all();
-    }
-
-    fn apply(&mut self, action: Action) {
-        match action {
-            Action::AddStrip => {
-                let n = self.strips.len() + 1;
-                let mut sends = vec![false; self.buses.len()];
-                sends[0] = true;
-                self.add_strip(StripCfg {
-                    name: format!("Input {n}"),
-                    source: SourceCfg::None,
-                    db: 0.0,
-                    pan: 0.0,
-                    mute: false,
-                    solo: false,
-                    sends,
-                    mute_direct: true,
-                });
-            }
-            Action::AddBus => {
-                let n = self.buses.len() + 1;
-                self.add_bus(BusCfg { name: format!("Output {n}"), device: None, db: 0.0, mute: false, hw_off: false, vslot: None });
-            }
-            Action::RemoveStrip(i) => self.remove_strip(i),
-            Action::Reconnect(i) => {
-                self.apps = tap::list_apps();
-                self.connect(i);
-            }
-            Action::SetSource(i, src) => {
-                let s = &mut self.strips[i];
-                if s.cfg.name.starts_with("Input") || s.cfg.name.is_empty() {
-                    if let SourceCfg::App { name, .. } | SourceCfg::Device { name, .. } = &src {
-                        s.cfg.name = name.clone();
-                    }
-                }
-                s.cfg.source = src;
-                self.apps = tap::list_apps();
-                self.connect(i);
-            }
-            Action::RemoveBus(j) => self.remove_bus(j),
-            Action::ReopenBus(j) => {
-                self.open_bus_output(j);
-                self.reconnect_all();
-            }
-            Action::ToggleVirtual(j) => self.toggle_virtual(j),
-            Action::VirtualRate(r) => {
-                self.vdev_rate = r;
-                for j in 0..self.buses.len() {
-                    self.buses[j].vrate_set = false;
-                    self.open_virtual(j);
-                }
-            }
-            Action::Latency(f) => self.set_latency(f),
-        }
-    }
-
-    /// Travail périodique : paramètres → threads audio, vu-mètres, rescans, sauvegarde.
-    fn tick(&mut self) {
-        let mut any_solo = false;
-        let auto = self.peak_auto.then(|| Duration::from_secs_f32(self.peak_secs));
-        for s in &mut self.strips {
-            let mask = s.cfg.sends.iter().enumerate().fold(0u32, |m, (j, on)| m | ((*on as u32) << j));
-            s.params.sends.store(mask, Relaxed);
-            s.params.gain.set(db_to_gain(s.cfg.db));
-            s.params.pan.set(s.cfg.pan);
-            s.params.mute.store(s.cfg.mute, Relaxed);
-            s.params.solo.store(s.cfg.solo, Relaxed);
-            any_solo |= s.cfg.solo;
-            s.meter.update([s.params.peak_l.take(), s.params.peak_r.take()], auto);
-        }
-        ANY_SOLO.store(any_solo, Relaxed);
-        for b in &mut self.buses {
-            let p = &b.rt.params;
-            p.gain.set(db_to_gain(b.cfg.db));
-            p.mute.store(b.cfg.mute, Relaxed);
-            b.meter.update([p.peak_l.take(), p.peak_r.take()], auto);
-        }
-
-        if self.last_scan.elapsed() > Duration::from_secs(2) {
-            self.last_scan = Instant::now();
-            self.in_devs = engine::input_devices();
-            self.out_devs = engine::output_devices();
-            self.apps = tap::list_apps();
-            for i in 0..self.strips.len() {
-                let s = &self.strips[i];
-                let stale = match (&s.cfg.source, &s.handle) {
-                    (SourceCfg::None, _) => false,
-                    (_, None) => true,
-                    // L'appli a quitté ou lancé de nouveaux processus audio : on refait le tap.
-                    (SourceCfg::App { bundle_id, .. }, Some(Handle::Tap(t))) => self
-                        .apps
-                        .iter()
-                        .find(|a| &a.bundle_id == bundle_id)
-                        .is_none_or(|a| a.objects != t.objects),
-                    _ => false,
-                };
-                if stale {
-                    self.connect(i);
-                }
-            }
-            self.driver = find_driver();
-            self.sync_virtual_devices();
-            self.sync_aggregates();
-            for j in 0..self.buses.len() {
-                // Reopen an output whose device or sample rate changed behind our back
-                // (system default switched, rate changed in Audio MIDI Setup or by another app).
-                let b = &self.buses[j];
-                let hw_stale = !b.cfg.hw_off && {
-                    let target = match &b.cfg.device {
-                        Some(name) => Target::Name(name),
-                        None => Target::Default,
-                    };
-                    b.stream.is_none()
-                        || engine::output_info(&target).is_some_and(|(n, r)| n != b.dev_name || r != b.rate)
-                };
-                let v_stale = b.cfg.vslot.is_some_and(|slot| {
-                    b.vstream.is_none() || vdev::get_rate(slot).is_some_and(|r| r != b.vrate)
-                });
-                if hw_stale {
-                    self.open_bus_output(j);
-                }
-                if v_stale {
-                    self.open_virtual(j);
-                }
-            }
-        }
-        if self.last_save.elapsed() > Duration::from_secs(1) {
-            self.last_save = Instant::now();
-            self.save_if_changed();
-        }
-    }
 }
 
 /// Meter/fader scale: (dB, position 0..1), linear between marks. The marks are the graduation.
@@ -854,41 +347,57 @@ fn fader_ui(ui: &mut egui::Ui, db: &mut f32, m: &mut Meter, h: f32) {
     }
 }
 
-fn source_menu(ui: &mut egui::Ui, in_devs: &[(String, u16)], apps: &[tap::AppInfo]) -> Option<SourceCfg> {
+/// The sources one device (or JACK client) offers: stereo pairs, then single channels.
+/// `ports` gives the channels' own names where the system has some.
+fn channel_sources(name: &str, channels: u16, ports: Option<&Vec<String>>) -> Vec<(String, SourceCfg)> {
+    let port = |c: u16| ports.and_then(|p| p.get(c as usize));
+    let mut items = Vec::new();
+    for c in (0..channels.saturating_sub(1)).step_by(2) {
+        let label = match (port(c), port(c + 1)) {
+            (Some(a), Some(b)) => format!("{a} + {b}"),
+            _ => format!("Stereo {}-{}", c + 1, c + 2),
+        };
+        items.push((label, SourceCfg::Device { name: name.to_string(), left: c, right: Some(c + 1) }));
+    }
+    for c in 0..channels {
+        let label = port(c).cloned().unwrap_or_else(|| format!("Mono {}", c + 1));
+        items.push((label, SourceCfg::Device { name: name.to_string(), left: c, right: None }));
+    }
+    items
+}
+
+fn source_menu(ui: &mut egui::Ui, in_devs: &[(String, u16)], in_ports: &[Vec<String>], apps: &[backend::AppInfo]) -> Option<SourceCfg> {
     let mut pick = None;
     if ui.button("None").clicked() {
         pick = Some(SourceCfg::None);
     }
-    ui.menu_button("Devices", |ui| {
+    ui.menu_button(if cfg!(target_os = "macos") { "Devices" } else { "Clients" }, |ui| {
         if in_devs.is_empty() {
             ui.label("(no input device)");
         }
-        for (name, ch) in in_devs {
+        for (d, (name, ch)) in in_devs.iter().enumerate() {
             ui.menu_button(name, |ui| {
-                for c in (0..ch.saturating_sub(1)).step_by(2) {
-                    if ui.button(format!("Stereo {}-{}", c + 1, c + 2)).clicked() {
-                        pick = Some(SourceCfg::Device { name: name.clone(), left: c, right: Some(c + 1) });
-                    }
-                }
-                for c in 0..*ch {
-                    if ui.button(format!("Mono {}", c + 1)).clicked() {
-                        pick = Some(SourceCfg::Device { name: name.clone(), left: c, right: None });
+                for (label, src) in channel_sources(name, *ch, in_ports.get(d)) {
+                    if ui.button(label).clicked() {
+                        pick = Some(src);
                     }
                 }
             });
         }
     });
-    ui.menu_button("Applications", |ui| {
-        if apps.is_empty() {
-            ui.label("(no audio app)");
-        }
-        for a in apps {
-            let label = if a.playing { format!("▶ {}", a.name) } else { a.name.clone() };
-            if ui.button(label).on_hover_text(&a.bundle_id).clicked() {
-                pick = Some(SourceCfg::App { bundle_id: a.bundle_id.clone(), name: a.name.clone() });
+    if cfg!(target_os = "macos") {
+        ui.menu_button("Applications", |ui| {
+            if apps.is_empty() {
+                ui.label("(no audio app)");
             }
-        }
-    });
+            for a in apps {
+                let label = if a.playing { format!("▶ {}", a.name) } else { a.name.clone() };
+                if ui.button(label).on_hover_text(&a.bundle_id).clicked() {
+                    pick = Some(SourceCfg::App { bundle_id: a.bundle_id.clone(), name: a.name.clone() });
+                }
+            }
+        });
+    }
     if pick.is_some() {
         ui.close();
     }
@@ -928,34 +437,36 @@ impl eframe::App for App {
                 }
                 ui.separator();
                 ui.menu_button("Settings", |ui| {
-                    ui.strong("Latency").on_hover_text(
-                        "Buffer size requested from each device.\n\
-                         Smaller: less delay, but more risk of crackles.",
-                    );
-                    let cur = BUFFER_FRAMES.load(Relaxed);
-                    for f in BUFFER_CHOICES {
-                        let text = format!("{f} frames (~{:.1} ms)", f as f32 / 48.0);
-                        if ui.radio(f == cur, text).clicked() && f != cur {
-                            action = Some(Action::Latency(f));
+                    if cfg!(target_os = "macos") {
+                        ui.strong("Latency").on_hover_text(
+                            "Buffer size requested from each device.\n\
+                             Smaller: less delay, but more risk of crackles.",
+                        );
+                        let cur = BUFFER_FRAMES.load(Relaxed);
+                        for f in BUFFER_CHOICES {
+                            let text = format!("{f} frames (~{:.1} ms)", f as f32 / 48.0);
+                            if ui.radio(f == cur, text).clicked() && f != cur {
+                                action = Some(Action::Latency(f));
+                            }
                         }
-                    }
-                    ui.separator();
-                    ui.strong("Virtual device sample rate").on_hover_text(
-                        "Rate given to a virtual device when it is created.\n\
-                         It can still be changed afterwards by other applications\n\
-                         or in Audio MIDI Setup; MacMixer follows.",
-                    );
-                    for r in VDEV_RATES {
-                        if ui.radio(r == self.vdev_rate, format!("{:.1} kHz", r as f32 / 1000.0)).clicked() && r != self.vdev_rate {
-                            action = Some(Action::VirtualRate(r));
+                        ui.separator();
+                        ui.strong("Virtual device sample rate").on_hover_text(
+                            "Rate given to a virtual device when it is created.\n\
+                             It can still be changed afterwards by other applications\n\
+                             or in Audio MIDI Setup; MacMixer follows.",
+                        );
+                        for r in VDEV_RATES {
+                            if ui.radio(r == self.vdev_rate, format!("{:.1} kHz", r as f32 / 1000.0)).clicked() && r != self.vdev_rate {
+                                action = Some(Action::VirtualRate(r));
+                            }
                         }
+                        ui.checkbox(&mut self.couple, "Couple with the system output").on_hover_text(
+                            "Also publishes every virtual device combined with the system output\n\
+                             device (an aggregate device), for applications such as DAWs that can\n\
+                             only open one audio device: mixer signal in, speakers out.",
+                        );
+                        ui.separator();
                     }
-                    ui.checkbox(&mut self.couple, "Couple with the system output").on_hover_text(
-                        "Also publishes every virtual device combined with the system output\n\
-                         device (an aggregate device), for applications such as DAWs that can\n\
-                         only open one audio device: mixer signal in, speakers out.",
-                    );
-                    ui.separator();
                     ui.strong("Peak values");
                     ui.checkbox(&mut self.peak_auto, "Auto-reset");
                     ui.add_enabled(
@@ -997,7 +508,7 @@ impl eframe::App for App {
                                     egui::ComboBox::from_id_salt("dev").width(STRIP_W).selected_text(shown).show_ui(ui, |ui| {
                                         if ui
                                             .selectable_label(b.cfg.hw_off, "None")
-                                            .on_hover_text("No hardware output (virtual device only)")
+                                            .on_hover_text(if cfg!(target_os = "macos") { "No hardware output (virtual device only)" } else { "Not connected: wire the ports yourself" })
                                             .clicked()
                                         {
                                             b.cfg.hw_off = true;
@@ -1017,17 +528,19 @@ impl eframe::App for App {
                                         }
                                     });
                                     options_area(ui, |ui| {
-                                        let mut virt = b.cfg.vslot.is_some();
-                                        let r = ui
-                                            .add_enabled(driver_ok || virt, egui::Checkbox::new(&mut virt, "Virtual"))
-                                            .on_hover_text(format!(
-                                                "Publishes this output as an audio device named “{VIRTUAL_PREFIX}{}”,\n\
-                                                 which other applications can select as their input.",
-                                                b.cfg.name
-                                            ))
-                                            .on_disabled_hover_text("The MacMixer audio driver is not installed. Run ./install.sh to install it.");
-                                        if r.changed() {
-                                            action = Some(Action::ToggleVirtual(j));
+                                        if cfg!(target_os = "macos") {
+                                            let mut virt = b.cfg.vslot.is_some();
+                                            let r = ui
+                                                .add_enabled(driver_ok || virt, egui::Checkbox::new(&mut virt, "Virtual"))
+                                                .on_hover_text(format!(
+                                                    "Publishes this output as an audio device named “{VIRTUAL_PREFIX}{}”,\n\
+                                                     which other applications can select as their input.",
+                                                    b.cfg.name
+                                                ))
+                                                .on_disabled_hover_text("The MacMixer audio driver is not installed. Run ./install.sh to install it.");
+                                            if r.changed() {
+                                                action = Some(Action::ToggleVirtual(j));
+                                            }
                                         }
                                         if !b.err.is_empty() || !b.verr.is_empty() {
                                             warn(ui, if b.err.is_empty() { &b.verr } else { &b.err });
@@ -1074,7 +587,7 @@ impl eframe::App for App {
                                 ui.vertical(|ui| {
                                     ui.add(egui::TextEdit::singleline(&mut s.cfg.name).desired_width(f32::INFINITY));
                                     let picked = ui
-                                        .menu_button(s.cfg.source.label(), |ui| source_menu(ui, &self.in_devs, &self.apps))
+                                        .menu_button(s.cfg.source.label(), |ui| source_menu(ui, &self.in_devs, &self.in_ports, &self.apps))
                                         .inner
                                         .flatten();
                                     if let Some(src) = picked {
@@ -1149,22 +662,6 @@ impl eframe::App for App {
     }
 }
 
-impl Drop for App {
-    fn drop(&mut self) {
-        self.save_if_changed();
-        // The virtual devices only make sense while the mixer is running.
-        for b in &mut self.buses {
-            b.vstream = None;
-            if let Some(a) = b.agg.take() {
-                aggregate::destroy(a.id);
-            }
-        }
-        if let Some(plugin) = self.driver {
-            vdev::set_names(plugin, "");
-        }
-    }
-}
-
 /// Minimal 24-bit BMP writer (for MACMIXER_SCREENSHOT).
 fn write_bmp(path: &str, img: &egui::ColorImage) {
     let [w, h] = img.size;
@@ -1192,6 +689,7 @@ fn write_bmp(path: &str, img: &egui::ColorImage) {
 }
 
 fn main() -> eframe::Result {
+    #[cfg(target_os = "macos")]
     if std::env::args().any(|a| a == "--driver-status") {
         match vdev::plugin() {
             Some(id) => {
