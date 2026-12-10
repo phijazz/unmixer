@@ -1,4 +1,4 @@
-//! MacMixer — a jack_mixer-style mixer: CoreAudio on macOS, JACK or PipeWire on Linux and FreeBSD.
+//! UnMixer — a jack_mixer-style mixer: CoreAudio on macOS, JACK or PipeWire on Linux and FreeBSD.
 
 #[cfg(target_os = "macos")]
 mod aggregate;
@@ -95,7 +95,7 @@ struct BusCfg {
     /// No hardware output at all (virtual device only).
     #[serde(default)]
     hw_off: bool,
-    /// Slot of this output's virtual device in the MacMixer driver, if enabled.
+    /// Slot of this output's virtual device in the UnMixer driver, if enabled.
     #[serde(default)]
     vslot: Option<usize>,
 }
@@ -135,16 +135,33 @@ impl Default for Config {
     }
 }
 
+/// The saved setup; the first run after the rename from "MacMixer" takes over the old one.
+fn read_config() -> Option<String> {
+    if let Ok(s) = std::fs::read_to_string(config_path()) {
+        return Some(s);
+    }
+    if std::env::var_os("UNMIXER_CONFIG").is_some() {
+        return None;
+    }
+    let home = PathBuf::from(std::env::var("HOME").ok()?);
+    let old = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/MacMixer/config.json")
+    } else {
+        home.join(".config/macmixer/config.json")
+    };
+    std::fs::read_to_string(old).ok()
+}
+
 fn config_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("MACMIXER_CONFIG") {
+    if let Some(p) = std::env::var_os("UNMIXER_CONFIG") {
         return PathBuf::from(p);
     }
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()));
     if cfg!(target_os = "macos") {
-        return home.join("Library/Application Support/MacMixer/config.json");
+        return home.join("Library/Application Support/UnMixer/config.json");
     }
     let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
-    base.join("macmixer/config.json")
+    base.join("unmixer/config.json")
 }
 
 fn db_to_gain(db: f32) -> f32 {
@@ -453,7 +470,7 @@ impl eframe::App for App {
                         ui.strong("Virtual device sample rate").on_hover_text(
                             "Rate given to a virtual device when it is created.\n\
                              It can still be changed afterwards by other applications\n\
-                             or in Audio MIDI Setup; MacMixer follows.",
+                             or in Audio MIDI Setup; UnMixer follows.",
                         );
                         for r in VDEV_RATES {
                             if ui.radio(r == self.vdev_rate, format!("{:.1} kHz", r as f32 / 1000.0)).clicked() && r != self.vdev_rate {
@@ -537,7 +554,7 @@ impl eframe::App for App {
                                                      which other applications can select as their input.",
                                                     b.cfg.name
                                                 ))
-                                                .on_disabled_hover_text("The MacMixer audio driver is not installed. Run ./install.sh to install it.");
+                                                .on_disabled_hover_text("The UnMixer audio driver is not installed. Run ./install.sh to install it.");
                                             if r.changed() {
                                                 action = Some(Action::ToggleVirtual(j));
                                             }
@@ -662,7 +679,7 @@ impl eframe::App for App {
     }
 }
 
-/// Minimal 24-bit BMP writer (for MACMIXER_SCREENSHOT).
+/// Minimal 24-bit BMP writer (for UNMIXER_SCREENSHOT).
 fn write_bmp(path: &str, img: &egui::ColorImage) {
     let [w, h] = img.size;
     let row = (w * 3).div_ceil(4) * 4;
@@ -712,19 +729,19 @@ fn main() -> eframe::Result {
     }
     if args.iter().any(|a| a == "--tui" || a == "-t") {
         if let Err(e) = tui::run(App::new()) {
-            eprintln!("macmixer: {e}");
+            eprintln!("unmixer: {e}");
             std::process::exit(1);
         }
         return Ok(());
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("MacMixer")
+            .with_title("UnMixer")
             // Matches the desktop file on Linux and FreeBSD (window icon, grouping).
-            .with_app_id("macmixer")
+            .with_app_id("unmixer")
             // Empty icon data: keep the application bundle's own icon.
             .with_icon(egui::IconData::default()).with_inner_size([900.0, 500.0]).with_min_inner_size([420.0, 340.0]),
         ..Default::default()
     };
-    eframe::run_native("MacMixer", options, Box::new(|_cc| Ok(Box::new(App::new()))))
+    eframe::run_native("UnMixer", options, Box::new(|_cc| Ok(Box::new(App::new()))))
 }

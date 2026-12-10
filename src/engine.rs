@@ -217,7 +217,7 @@ pub fn input_devices() -> Vec<(String, u16)> {
         let ch = d.default_input_config().ok()?.channels();
         Some((dev_name(&d)?, ch))
     })
-    // MacMixer's own aggregates (virtual device + system output) are for other applications.
+    // UnMixer's own aggregates (virtual device + system output) are for other applications.
     .filter(|(n, _)| !(n.starts_with(VIRTUAL_PREFIX) && n.contains(" + ")))
     .collect()
 }
@@ -225,12 +225,12 @@ pub fn input_devices() -> Vec<(String, u16)> {
 pub fn output_devices() -> Vec<String> {
     let host = cpal::default_host();
     let Ok(devs) = host.output_devices() else { return vec![] };
-    // MacMixer's own virtual devices are driven by the "Virtual device" option instead.
+    // UnMixer's own virtual devices are driven by the "Virtual device" option instead.
     devs.filter_map(|d| dev_name(&d)).filter(|n| !n.starts_with(VIRTUAL_PREFIX)).collect()
 }
 
-/// Name prefix of the virtual devices published by the MacMixer driver.
-pub const VIRTUAL_PREFIX: &str = "MacMixer: ";
+/// Name prefix of the virtual devices published by the UnMixer driver.
+pub const VIRTUAL_PREFIX: &str = "UnMixer: ";
 
 /// Where an output channel plays.
 pub enum Target<'a> {

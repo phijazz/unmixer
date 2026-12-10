@@ -1,4 +1,4 @@
-//! Couples a MacMixer virtual device with the system output device in one aggregate
+//! Couples a UnMixer virtual device with the system output device in one aggregate
 //! device, for applications (DAWs, plug-in hosts) that can only open a single device:
 //! they get the mixer's signal as input and the speakers as output.
 
@@ -24,7 +24,7 @@ use crate::vdev;
 const SYSTEM_OBJECT: AudioObjectID = 1;
 
 pub fn uid(slot: usize) -> String {
-    format!("MacMixer_Agg_{slot}")
+    format!("UnMixer_Agg_{slot}")
 }
 
 fn string_property(obj: AudioObjectID, sel: u32) -> Option<String> {
@@ -38,14 +38,14 @@ pub struct DefaultOutput {
     pub name: String,
 }
 
-/// The system default output device, unless it is one of MacMixer's own devices.
+/// The system default output device, unless it is one of UnMixer's own devices.
 pub fn default_output() -> Option<DefaultOutput> {
     let id = unsafe { get::<AudioObjectID>(SYSTEM_OBJECT, kAudioHardwarePropertyDefaultOutputDevice)? };
     if id == 0 {
         return None;
     }
     let uid = string_property(id, kAudioDevicePropertyDeviceUID)?;
-    if uid.starts_with("MacMixer_") {
+    if uid.starts_with("UnMixer_") {
         return None;
     }
     Some(DefaultOutput { uid, name: string_property(id, kAudioObjectPropertyName)? })

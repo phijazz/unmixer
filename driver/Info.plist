@@ -2,16 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>MacMixer Driver</string>
-  <key>CFBundleIdentifier</key><string>org.macmixer.driver</string>
-  <key>CFBundleExecutable</key><string>MacMixerDriver</string>
+  <key>CFBundleName</key><string>UnMixer Driver</string>
+  <key>CFBundleIdentifier</key><string>org.unmixer.driver</string>
+  <key>CFBundleExecutable</key><string>UnMixerDriver</string>
   <key>CFBundlePackageType</key><string>BNDL</string>
   <key>CFBundleVersion</key><string>0.1.0</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFPlugInFactories</key>
   <dict>
-    <key>A1930500-AB7B-44E2-86F8-CADD1E3C5A7B</key><string>MacMixerDriver_Create</string>
+    <key>A1930500-AB7B-44E2-86F8-CADD1E3C5A7B</key><string>UnMixerDriver_Create</string>
   </dict>
   <key>CFPlugInTypes</key>
   <dict>

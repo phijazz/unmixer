@@ -1,4 +1,4 @@
-//! Client side of the MacMixer virtual audio driver (see `driver/`): tells the driver
+//! Client side of the UnMixer virtual audio driver (see `driver/`): tells the driver
 //! which virtual devices should exist and how they are named.
 
 use std::ffi::c_void;
@@ -11,7 +11,7 @@ use objc2_core_audio::{
 use objc2_core_foundation::{CFRetained, CFString};
 
 pub const MAX_DEVICES: usize = 16;
-const DRIVER_BUNDLE_ID: &str = "org.macmixer.driver";
+const DRIVER_BUNDLE_ID: &str = "org.unmixer.driver";
 const SYSTEM_OBJECT: AudioObjectID = 1;
 
 const fn fourcc(s: &[u8; 4]) -> u32 {
@@ -32,7 +32,7 @@ fn addr(sel: u32) -> AudioObjectPropertyAddress {
 
 /// UID of the virtual device in a slot (must match the driver).
 pub fn uid(slot: usize) -> String {
-    format!("MacMixer_UID_{slot}")
+    format!("UnMixer_UID_{slot}")
 }
 
 /// The driver's plug-in object, if the driver is installed and loaded.

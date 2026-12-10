@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build MacMixer and install it into /Applications (or ~/Applications if not writable),
+# Build UnMixer and install it into /Applications (or ~/Applications if not writable),
 # then offer to install its virtual audio driver.
 # Installs the build prerequisites first if they are missing.
 set -e
@@ -35,18 +35,20 @@ fi
 ./bundle.sh
 DEST=/Applications
 [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
-rm -rf "$DEST/MacMixer.app"
-ditto target/MacMixer.app "$DEST/MacMixer.app"
-echo "Installed: $DEST/MacMixer.app"
+rm -rf "$DEST/UnMixer.app"
+# The application was called MacMixer before.
+rm -rf "$HOME/Applications/MacMixer.app" /Applications/MacMixer.app 2>/dev/null || true
+ditto target/UnMixer.app "$DEST/UnMixer.app"
+echo "Installed: $DEST/UnMixer.app"
 
-# 4. Virtual audio driver (optional): lets other applications record MacMixer outputs.
+# 4. Virtual audio driver (optional): lets other applications record UnMixer outputs.
 HAL=/Library/Audio/Plug-Ins/HAL
-if cmp -s target/MacMixer.driver/Contents/MacOS/MacMixerDriver "$HAL/MacMixer.driver/Contents/MacOS/MacMixerDriver"; then
+if cmp -s target/UnMixer.driver/Contents/MacOS/UnMixerDriver "$HAL/UnMixer.driver/Contents/MacOS/UnMixerDriver"; then
     echo "Virtual audio driver already up to date."
     exit 0
 fi
 echo
-echo "The virtual audio driver lets other applications use a MacMixer output as their"
+echo "The virtual audio driver lets other applications use a UnMixer output as their"
 echo "audio input. Installing it needs your administrator password and restarts the"
 echo "system audio service (sound stops for a second or two in all applications)."
 printf "Install the virtual audio driver now? [Y/n] "
@@ -56,7 +58,7 @@ case "$answer" in
         echo "Driver not installed. Run ./install.sh again to install it later."
         ;;
     *)
-        sudo sh -c "mkdir -p '$HAL' && rm -rf '$HAL/MacMixer.driver' && ditto target/MacMixer.driver '$HAL/MacMixer.driver' && chown -R root:wheel '$HAL/MacMixer.driver' && killall coreaudiod"
-        echo "Installed: $HAL/MacMixer.driver"
+        sudo sh -c "mkdir -p '$HAL' && rm -rf '$HAL/UnMixer.driver' '$HAL/MacMixer.driver' /Applications/MacMixer.app && ditto target/UnMixer.driver '$HAL/UnMixer.driver' && chown -R root:wheel '$HAL/UnMixer.driver' && killall coreaudiod"
+        echo "Installed: $HAL/UnMixer.driver"
         ;;
 esac

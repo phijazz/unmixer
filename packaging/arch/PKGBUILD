@@ -3,12 +3,12 @@
 # Builds the current state of the repository:
 #   cd packaging/arch && makepkg -si
 
-pkgname=macmixer-git
+pkgname=unmixer-git
 pkgver=0.1.0.r0.g0000000
 pkgrel=1
 pkgdesc="Audio mixer in the spirit of jack_mixer, for JACK and PipeWire (window and text mode)"
 arch=('x86_64' 'aarch64')
-url="https://github.com/phijazz/macmixer"
+url="https://github.com/phijazz/unmixer"
 license=('BSD-2-Clause')
 # 'jack' is provided by both jack2 and pipewire-jack.
 depends=('gcc-libs' 'glibc' 'jack' 'libglvnd' 'libxkbcommon')
@@ -17,9 +17,9 @@ optdepends=('wayland: window on Wayland'
             'libx11: window on X11'
             'libxcursor: window on X11'
             'libxi: window on X11')
-provides=('macmixer')
-conflicts=('macmixer')
-source=("$pkgname::git+https://github.com/phijazz/macmixer.git")
+provides=('unmixer')
+conflicts=('unmixer')
+source=("$pkgname::git+https://github.com/phijazz/unmixer.git")
 sha256sums=('SKIP')
 
 pkgver() {
@@ -44,9 +44,9 @@ build() {
 
 package() {
   cd "$pkgname"
-  install -Dm755 target/release/macmixer "$pkgdir/usr/bin/macmixer"
-  install -Dm644 packaging/macmixer.desktop "$pkgdir/usr/share/applications/macmixer.desktop"
-  install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/macmixer.svg"
+  install -Dm755 target/release/unmixer "$pkgdir/usr/bin/unmixer"
+  install -Dm644 packaging/unmixer.desktop "$pkgdir/usr/share/applications/unmixer.desktop"
+  install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/unmixer.svg"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

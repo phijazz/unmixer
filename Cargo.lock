@@ -2274,35 +2274,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
-name = "macmixer"
-version = "0.1.0"
-dependencies = [
- "cpal",
- "eframe",
- "jack",
- "libc",
- "objc2 0.6.5",
- "objc2-core-audio",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "ratatui",
- "rtrb",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "macmixer-driver"
-version = "0.1.0"
-dependencies = [
- "libc",
- "objc2-core-audio",
- "objc2-core-audio-types",
- "objc2-core-foundation",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4528,6 +4499,35 @@ name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
+name = "unmixer"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "eframe",
+ "jack",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "ratatui",
+ "rtrb",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "unmixer-driver"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+]
 
 [[package]]
 name = "url"

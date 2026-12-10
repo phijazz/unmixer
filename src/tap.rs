@@ -256,7 +256,7 @@ pub fn open_tap(
             CATapMuteBehavior::Unmuted
         });
         desc.setPrivate(true);
-        desc.setName(&NSString::from_str(&format!("MacMixer tap {pid}.{inst}")));
+        desc.setName(&NSString::from_str(&format!("UnMixer tap {pid}.{inst}")));
 
         let st = AudioHardwareCreateProcessTap(Some(&desc), &mut src.tap);
         if st != 0 || src.tap == 0 {
@@ -285,8 +285,8 @@ pub fn open_tap(
         )
         .unwrap();
         let d = new_dict();
-        let name = CFString::from_str(&format!("MacMixer aggregate {pid}.{inst}"));
-        let uid = CFString::from_str(&format!("org.macmixer.tap.{pid}.{inst}"));
+        let name = CFString::from_str(&format!("UnMixer aggregate {pid}.{inst}"));
+        let uid = CFString::from_str(&format!("org.unmixer.tap.{pid}.{inst}"));
         dict_set(&d, kAudioAggregateDeviceNameKey, &*name as *const CFString as *const c_void);
         dict_set(&d, kAudioAggregateDeviceUIDKey, &*uid as *const CFString as *const c_void);
         dict_set(&d, kAudioAggregateDeviceTapListKey, &*taps as *const CFArray as *const c_void);

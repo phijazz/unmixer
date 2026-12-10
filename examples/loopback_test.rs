@@ -1,6 +1,6 @@
-//! Plays a sine into a MacMixer virtual device and records it back from the same device.
-//! Usage: cargo run --example loopback_test -- "MacMixer: Test"
-//! (the device must exist: MacMixer running with "Virtual device" ticked on an output).
+//! Plays a sine into a UnMixer virtual device and records it back from the same device.
+//! Usage: cargo run --example loopback_test -- "UnMixer: Test"
+//! (the device must exist: UnMixer running with "Virtual device" ticked on an output).
 //! Run it from a terminal that has microphone permission, otherwise macOS hands back
 //! silence for any input device.
 
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 fn main() {
-    let name = std::env::args().nth(1).unwrap_or_else(|| "MacMixer: Test".into());
+    let name = std::env::args().nth(1).unwrap_or_else(|| "UnMixer: Test".into());
     let host = cpal::default_host();
     let is = |d: &cpal::Device| d.description().is_ok_and(|x| x.name() == name);
     let out = host.output_devices().unwrap().find(|d| is(d)).expect("output side not found");

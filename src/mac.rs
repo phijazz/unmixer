@@ -12,9 +12,9 @@ pub(crate) use crate::tap::{list_apps, AppInfo};
 use crate::{aggregate, config_path, db_to_gain, tap, vdev};
 use crate::{Action, BusCfg, Config, Meter, SourceCfg, StripCfg, BUFFER_CHOICES, MAX_BUSES, VDEV_RATES};
 
-/// The driver's plug-in object, unless MACMIXER_NO_DRIVER is set (used for UI tests).
+/// The driver's plug-in object, unless UNMIXER_NO_DRIVER is set (used for UI tests).
 pub(crate) fn find_driver() -> Option<u32> {
-    if std::env::var_os("MACMIXER_NO_DRIVER").is_some() { None } else { vdev::plugin() }
+    if std::env::var_os("UNMIXER_NO_DRIVER").is_some() { None } else { vdev::plugin() }
 }
 
 pub(crate) enum Handle {
@@ -47,7 +47,7 @@ pub(crate) struct BusUi {
     pub(crate) rate: u32,
     pub(crate) vrate: u32,
     /// The preferred rate has been given to the virtual device (done once; after that
-    /// MacMixer follows whatever rate the device is set to).
+    /// UnMixer follows whatever rate the device is set to).
     pub(crate) vrate_set: bool,
     pub(crate) meter: Meter,
 }
@@ -80,7 +80,7 @@ pub(crate) struct App {
     pub(crate) driver: Option<u32>,
     pub(crate) vdev_rate: u32,
     pub(crate) couple: bool,
-    /// MACMIXER_SCREENSHOT=<file.bmp>: save a picture of the window, then quit (UI tests).
+    /// UNMIXER_SCREENSHOT=<file.bmp>: save a picture of the window, then quit (UI tests).
     pub(crate) shot: Option<String>,
     pub(crate) shot_state: Arc<std::sync::atomic::AtomicU8>,
     pub(crate) started: Instant,
@@ -92,8 +92,7 @@ pub(crate) struct App {
 
 impl App {
     pub(crate) fn new() -> Self {
-        let mut cfg: Config = std::fs::read_to_string(config_path())
-            .ok()
+        let mut cfg: Config = crate::read_config()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         if BUFFER_CHOICES.contains(&cfg.buffer) {
@@ -115,7 +114,7 @@ impl App {
             driver: find_driver(),
             vdev_rate: if VDEV_RATES.contains(&cfg.vdev_rate) { cfg.vdev_rate } else { 48_000 },
             couple: cfg.couple,
-            shot: std::env::var("MACMIXER_SCREENSHOT").ok(),
+            shot: std::env::var("UNMIXER_SCREENSHOT").ok(),
             shot_state: Arc::default(),
             started: Instant::now(),
             last_scan: Instant::now(),

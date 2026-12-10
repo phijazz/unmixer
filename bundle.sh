@@ -1,23 +1,23 @@
 #!/bin/sh
-# Build target/MacMixer.app (the bundle carries the microphone and audio-capture
-# permissions) and target/MacMixer.driver (the virtual audio driver).
+# Build target/UnMixer.app (the bundle carries the microphone and audio-capture
+# permissions) and target/UnMixer.driver (the virtual audio driver).
 set -e
 cd "$(dirname "$0")"
 cargo build --release --workspace
 
-APP=target/MacMixer.app
+APP=target/UnMixer.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/Info.plist"
-cp assets/MacMixer.icns "$APP/Contents/Resources/MacMixer.icns"
-cp target/release/macmixer "$APP/Contents/MacOS/macmixer"
+cp assets/UnMixer.icns "$APP/Contents/Resources/UnMixer.icns"
+cp target/release/unmixer "$APP/Contents/MacOS/unmixer"
 codesign --force --sign - "$APP"
 echo "OK : $APP"
 
-DRIVER=target/MacMixer.driver
+DRIVER=target/UnMixer.driver
 rm -rf "$DRIVER"
 mkdir -p "$DRIVER/Contents/MacOS"
 cp driver/Info.plist "$DRIVER/Contents/Info.plist"
-cp target/release/libmacmixer_driver.dylib "$DRIVER/Contents/MacOS/MacMixerDriver"
+cp target/release/libunmixer_driver.dylib "$DRIVER/Contents/MacOS/UnMixerDriver"
 codesign --force --sign - "$DRIVER"
 echo "OK : $DRIVER"

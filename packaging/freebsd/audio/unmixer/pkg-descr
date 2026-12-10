@@ -1,0 +1,8 @@
+UnMixer is an audio mixer in the spirit of jack_mixer. It is a JACK client
+(JACK itself, or PipeWire through its JACK interface): every input channel has
+a pair of input ports and every output channel a pair of output ports, with a
+level, balance, mute, solo and a send to each output channel.
+
+Sources and output devices are picked from menus or wired from any patchbay.
+The meters show peak values on a graduated scale down to -70 dB. The mixer
+runs in a window or, with --tui, in a terminal.

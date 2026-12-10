@@ -1,11 +1,11 @@
-//! MacMixer virtual audio driver (CoreAudio AudioServerPlugIn / HAL plug-in).
+//! UnMixer virtual audio driver (CoreAudio AudioServerPlugIn / HAL plug-in).
 //!
 //! It publishes up to `MAX_DEVICES` loopback devices. Each one has a stereo output
 //! stream and a stereo input stream: whatever is played to the device can be recorded
-//! from it. MacMixer plays an output channel into a device; any other application can
+//! from it. UnMixer plays an output channel into a device; any other application can
 //! then select that device as its audio input.
 //!
-//! Which devices exist, and their names, is controlled by MacMixer through a custom
+//! Which devices exist, and their names, is controlled by UnMixer through a custom
 //! property on the plug-in object (`PROP_DEVICE_NAMES`): a string with one line per
 //! slot, an empty line meaning "no device in this slot".
 
@@ -32,7 +32,7 @@ pub const MAX_DEVICES: usize = 16;
 pub const PROP_DEVICE_NAMES: u32 = fourcc(b"mmxd");
 pub const DEFAULT_RATE: f64 = 48_000.0;
 /// Sample rates every device supports. The rate is per device and can be changed by any
-/// client (Audio MIDI Setup, a DAW, MacMixer itself).
+/// client (Audio MIDI Setup, a DAW, UnMixer itself).
 pub const RATES: [f64; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
 const CHANNELS: usize = 2;
 /// Ring buffer length in frames; also the zero-timestamp period.
@@ -51,7 +51,7 @@ pub const fn output_stream_id(slot: usize) -> ObjectID {
     device_id(slot) + 2
 }
 pub fn device_uid(slot: usize) -> String {
-    format!("MacMixer_UID_{slot}")
+    format!("UnMixer_UID_{slot}")
 }
 
 // Error codes.
@@ -327,7 +327,7 @@ unsafe fn get_property(
             P_BASE_CLASS => v_u32(CLASS_OBJECT),
             P_CLASS => v_u32(CLASS_PLUGIN),
             P_OWNER => v_u32(0),
-            P_MANUFACTURER => v_str("MacMixer"),
+            P_MANUFACTURER => v_str("UnMixer"),
             P_OWNED_OBJECTS | P_PLUGIN_DEVICE_LIST => {
                 v_u32s(&active_slots().into_iter().map(device_id).collect::<Vec<_>>())
             }
@@ -351,14 +351,14 @@ unsafe fn get_property(
             P_CLASS => v_u32(CLASS_DEVICE),
             P_OWNER => v_u32(PLUGIN_ID),
             P_NAME => Value::Str(names()[slot].clone().unwrap_or_default()),
-            P_MANUFACTURER => v_str("MacMixer"),
+            P_MANUFACTURER => v_str("UnMixer"),
             P_OWNED_OBJECTS | P_DEV_STREAMS => match scope {
                 SCOPE_INPUT => v_u32s(&[input_stream_id(slot)]),
                 SCOPE_OUTPUT => v_u32s(&[output_stream_id(slot)]),
                 _ => v_u32s(&[input_stream_id(slot), output_stream_id(slot)]),
             },
             P_DEV_UID => Value::Str(device_uid(slot)),
-            P_DEV_MODEL_UID => v_str("MacMixer_Model"),
+            P_DEV_MODEL_UID => v_str("UnMixer_Model"),
             P_DEV_TRANSPORT => v_u32(TRANSPORT_VIRTUAL),
             P_DEV_RELATED => v_u32s(&[id]),
             P_DEV_CLOCK_DOMAIN => v_u32(0),
@@ -610,7 +610,7 @@ unsafe extern "C" {
 
 /// CFPlugIn factory function, named in the bundle's Info.plist.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn MacMixerDriver_Create(_allocator: *const c_void, requested_type: *const c_void) -> *mut c_void {
+pub unsafe extern "C" fn UnMixerDriver_Create(_allocator: *const c_void, requested_type: *const c_void) -> *mut c_void {
     if requested_type.is_null() || CFUUIDGetUUIDBytes(requested_type) != UUID_PLUGIN_TYPE {
         return std::ptr::null_mut();
     }
@@ -1016,16 +1016,16 @@ mod tests {
             assert_eq!(get_bytes(device_id(0), P_NAME), Err(ERR_BAD_OBJECT));
 
             // Create slots 0 and 2.
-            assert_eq!(set_names("MacMixer: Main\n\nMacMixer: Stream"), 0);
+            assert_eq!(set_names("UnMixer: Main\n\nUnMixer: Stream"), 0);
             assert_eq!(NOTIFICATIONS.load(Ordering::Relaxed), 1);
             assert_eq!(get_u32s(PLUGIN_ID, P_PLUGIN_DEVICE_LIST), vec![device_id(0), device_id(2)]);
-            assert_eq!(get_string(device_id(2), P_NAME), "MacMixer: Stream");
-            assert_eq!(get_string(device_id(2), P_DEV_UID), "MacMixer_UID_2");
-            assert_eq!(get_string(PLUGIN_ID, PROP_DEVICE_NAMES).lines().next(), Some("MacMixer: Main"));
+            assert_eq!(get_string(device_id(2), P_NAME), "UnMixer: Stream");
+            assert_eq!(get_string(device_id(2), P_DEV_UID), "UnMixer_UID_2");
+            assert_eq!(get_string(PLUGIN_ID, PROP_DEVICE_NAMES).lines().next(), Some("UnMixer: Main"));
             assert_eq!(get_bytes(device_id(1), P_NAME), Err(ERR_BAD_OBJECT));
 
             // UID lookup.
-            let uid = CFString::from_str("MacMixer_UID_2");
+            let uid = CFString::from_str("UnMixer_UID_2");
             let p: *const CFString = &*uid;
             let a = addr(P_PLUGIN_UID_TO_DEVICE);
             let (mut found, mut out) = (0u32, 0u32);
@@ -1078,9 +1078,9 @@ mod tests {
             assert_eq!(rate_of(device_id(0)), DEFAULT_RATE);
 
             // Rename only: one more notification, same device list.
-            assert_eq!(set_names("MacMixer: Main\n\nMacMixer: Live"), 0);
+            assert_eq!(set_names("UnMixer: Main\n\nUnMixer: Live"), 0);
             assert_eq!(NOTIFICATIONS.load(Ordering::Relaxed), 2);
-            assert_eq!(get_string(device_id(2), P_NAME), "MacMixer: Live");
+            assert_eq!(get_string(device_id(2), P_NAME), "UnMixer: Live");
 
             // Clock.
             assert_eq!(get_u32s(device_id(0), P_DEV_RUNNING), vec![0]);

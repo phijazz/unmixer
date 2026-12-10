@@ -2,17 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>MacMixer</string>
-  <key>CFBundleDisplayName</key><string>MacMixer</string>
-  <key>CFBundleIdentifier</key><string>org.macmixer.MacMixer</string>
-  <key>CFBundleExecutable</key><string>macmixer</string>
-  <key>CFBundleIconFile</key><string>MacMixer</string>
+  <key>CFBundleName</key><string>UnMixer</string>
+  <key>CFBundleDisplayName</key><string>UnMixer</string>
+  <key>CFBundleIdentifier</key><string>org.unmixer.UnMixer</string>
+  <key>CFBundleExecutable</key><string>unmixer</string>
+  <key>CFBundleIconFile</key><string>UnMixer</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>0.1.0</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>LSMinimumSystemVersion</key><string>14.2</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>MacMixer mixes the inputs of your audio devices.</string>
-  <key>NSAudioCaptureUsageDescription</key><string>MacMixer captures the audio of the applications you choose to mix.</string>
+  <key>NSMicrophoneUsageDescription</key><string>UnMixer mixes the inputs of your audio devices.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>UnMixer captures the audio of the applications you choose to mix.</string>
 </dict>
 </plist>

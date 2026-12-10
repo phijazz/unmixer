@@ -14,7 +14,7 @@ use crate::params::{StripParams, ANY_SOLO, BUFFER_FRAMES};
 use crate::{config_path, db_to_gain};
 use crate::{Action, BusCfg, Config, Meter, SourceCfg, StripCfg, MAX_BUSES};
 
-pub(crate) const VIRTUAL_PREFIX: &str = "MacMixer: ";
+pub(crate) const VIRTUAL_PREFIX: &str = "UnMixer: ";
 const AUDIO: &str = "32 bit float mono audio";
 
 /// Application capture is a macOS feature; here applications are ordinary JACK clients.
@@ -227,8 +227,7 @@ fn group(ports: Vec<String>, own: &str) -> Vec<(String, Vec<String>)> {
 
 impl App {
     pub(crate) fn new() -> Self {
-        let mut cfg: Config = std::fs::read_to_string(config_path())
-            .ok()
+        let mut cfg: Config = crate::read_config()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         if cfg.buses.is_empty() {
@@ -236,10 +235,10 @@ impl App {
         }
         cfg.buses.truncate(MAX_BUSES);
 
-        let client = match Client::new("MacMixer", ClientOptions::NO_START_SERVER) {
+        let client = match Client::new("UnMixer", ClientOptions::NO_START_SERVER) {
             Ok((client, _)) => client,
             Err(e) => {
-                eprintln!("macmixer: cannot connect to JACK or PipeWire ({e}).");
+                eprintln!("unmixer: cannot connect to JACK or PipeWire ({e}).");
                 eprintln!("Start the JACK server, or install PipeWire's JACK support (pipewire-jack).");
                 std::process::exit(1);
             }
@@ -253,7 +252,7 @@ impl App {
         let client = match client.activate_async(Notifications { stopped: stopped.clone() }, mixer) {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("macmixer: cannot start the audio client ({e}).");
+                eprintln!("unmixer: cannot start the audio client ({e}).");
                 std::process::exit(1);
             }
         };
@@ -271,7 +270,7 @@ impl App {
             vdev_rate: cfg.vdev_rate,
             couple: cfg.couple,
             buffer: cfg.buffer,
-            shot: std::env::var("MACMIXER_SCREENSHOT").ok(),
+            shot: std::env::var("UNMIXER_SCREENSHOT").ok(),
             shot_state: Arc::default(),
             started: Instant::now(),
             client,

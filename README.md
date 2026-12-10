@@ -1,13 +1,16 @@
-# MacMixer
+# UnMixer
 
-An audio mixer for macOS in the spirit of [jack_mixer](https://rdio.space/jackmixer/),
-written in Rust and built directly on CoreAudio — no JACK and no third-party virtual
-audio driver required.
+An audio mixer in the spirit of [jack_mixer](https://rdio.space/jackmixer/), written in
+Rust, with a window and a text mode.
 
-It also runs on Linux and FreeBSD, as a JACK client (JACK itself, or PipeWire through
-its JACK interface): see [Linux and FreeBSD](#linux-and-freebsd).
+- **macOS**: built directly on CoreAudio — no JACK and no third-party virtual audio
+  driver required.
+- **Linux and FreeBSD**: a JACK client (JACK itself, or PipeWire through its JACK
+  interface): see [Linux and FreeBSD](#linux-and-freebsd).
 
-## Features
+(UnMixer was called MacMixer while it only ran on macOS.)
+
+## Features (macOS)
 
 - **Input channels** with fader, balance, mute, solo, stereo meter with peak hold and a
   numeric peak value (click to reset, optional auto-reset).
@@ -19,12 +22,12 @@ its JACK interface): see [Linux and FreeBSD](#linux-and-freebsd).
 - **Output channels**, each with its own output device, fader, meter and mute.
   Every input channel can be sent to any combination of outputs.
 - **Virtual devices**: with "Virtual device" ticked, an output channel is also published
-  as an audio device named "MacMixer: <output name>" that any other application can
-  select as its input. This uses MacMixer's own small audio driver; the devices exist
-  only while MacMixer is running. They are stereo, 44.1 to 192 kHz: the rate can be set
-  in MacMixer's settings, in Audio MIDI Setup or by the application using the device.
+  as an audio device named "UnMixer: <output name>" that any other application can
+  select as its input. This uses UnMixer's own small audio driver; the devices exist
+  only while UnMixer is running. They are stereo, 44.1 to 192 kHz: the rate can be set
+  in UnMixer's settings, in Audio MIDI Setup or by the application using the device.
 - **Coupled devices**: each virtual device is also published combined with the system
-  output device, as "MacMixer: <output name> + <system output>" (an aggregate device).
+  output device, as "UnMixer: <output name> + <system output>" (an aggregate device).
   Applications that can only open one audio device (DAWs, plug-in hosts) use that one:
   the mixer signal arrives on its last two inputs, the speakers are its first outputs.
   Can be turned off in the settings.
@@ -32,18 +35,18 @@ its JACK interface): see [Linux and FreeBSD](#linux-and-freebsd).
   auto-reset time.
 - Channels grow with the window height.
 - The whole setup is saved automatically to
-  `~/Library/Application Support/MacMixer/config.json`.
+  `~/Library/Application Support/UnMixer/config.json`.
 
-## Requirements
+## Requirements (macOS)
 
 - macOS 14.2 or later (process taps).
 - A Rust toolchain (`cargo`) and the Xcode command line tools. `install.sh` offers to
   install them if they are missing.
 
-## Install
+## Install (macOS)
 
-**With the installer**: download `MacMixer-<version>.pkg` from the
-[releases](https://github.com/phijazz/macmixer/releases) and open it. It installs the
+**With the installer**: download `UnMixer-<version>.pkg` from the
+[releases](https://github.com/phijazz/unmixer/releases) and open it. It installs the
 application and the virtual audio driver (Apple silicon only). The package is not signed
 with an Apple developer certificate, so macOS refuses a plain double-click the first
 time: right-click the file and choose Open, or allow it in System Settings → Privacy &
@@ -55,44 +58,51 @@ Security.
 ./install.sh
 ```
 
-This builds a release binary, wraps it in `MacMixer.app`, ad-hoc signs it and copies it
+This builds a release binary, wraps it in `UnMixer.app`, ad-hoc signs it and copies it
 to `/Applications`. It then offers to install the virtual audio driver into
 `/Library/Audio/Plug-Ins/HAL` (administrator password required; the system audio
 service restarts, so sound stops for a moment in all applications). The driver is
 optional: without it everything works except the "Virtual device" option. On first use macOS asks for permission to use the microphone
 (device inputs) and to capture audio from other applications.
 
-To build the bundle without installing: `./bundle.sh` (result in `target/MacMixer.app`).
+To build the bundle without installing: `./bundle.sh` (result in `target/UnMixer.app`).
 Run the app from the bundle rather than with `cargo run`: the permission prompts are
 attached to the bundle.
 
-`./package.sh` builds the graphical installer (`target/MacMixer-<version>.pkg`).
+`./package.sh` builds the graphical installer (`target/UnMixer-<version>.pkg`).
 
 To uninstall the application and the driver: `./uninstall.sh`.
 
 ## Linux and FreeBSD
 
-There the mixer is a JACK client named `MacMixer`: every input channel has two input
+There the mixer is a JACK client named `UnMixer`: every input channel has two input
 ports, every output channel two output ports. The source menu lists the other clients'
 ports and connects them; the output menu connects an output channel to the system
 playback ports or to another client. Connections can also be made from any patchbay
-(qpwgraph, QjackCtl, Carla…): MacMixer wires a channel when its source is chosen or
+(qpwgraph, QjackCtl, Carla…): UnMixer wires a channel when its source is chosen or
 (re)appears, and leaves it alone afterwards.
 
 The macOS-only features are absent: application capture (applications already are
 clients that can be picked as sources), virtual devices (the output ports are visible
 to every application), and the latency setting (it belongs to the audio server).
 
-Build and run:
+Packages:
+
+- **Arch Linux** and derivatives: `cd packaging/arch && makepkg -si` builds and
+  installs `unmixer-git` from the repository.
+- **FreeBSD**: copy `packaging/freebsd/audio/unmixer` into the ports tree (or use it
+  in place) and run `make install clean`.
+
+Or by hand:
 
 ```sh
 cargo build --release
-target/release/macmixer          # window
-target/release/macmixer --tui    # text mode
+target/release/unmixer          # window
+target/release/unmixer --tui    # text mode
 ```
 
 Needed at run time: a JACK library — `pipewire-jack` with PipeWire, or `jack2`. The
-configuration is kept in `~/.config/macmixer/config.json`.
+configuration is kept in `~/.config/unmixer/config.json`.
 
 Tested on Linux with PipeWire. The FreeBSD build has not been tried yet.
 
@@ -101,7 +111,7 @@ Tested on Linux with PipeWire. The FreeBSD build has not been tried yet.
 The same mixer runs in a terminal, with the same configuration file:
 
 ```sh
-/Applications/MacMixer.app/Contents/MacOS/macmixer --tui
+/Applications/UnMixer.app/Contents/MacOS/unmixer --tui
 ```
 
 The display is refreshed ten times per second.
@@ -121,7 +131,7 @@ of the terminal application.
   capture, `vdev.rs` driver client, `mac.rs` the macOS
   backend, `jack.rs` the JACK/PipeWire backend, `main.rs` the window, `tui.rs` text mode).
 - `driver/` — the virtual audio driver, a CoreAudio AudioServerPlugIn
-  (`cargo test -p macmixer-driver` runs its tests).
+  (`cargo test -p unmixer-driver` runs its tests).
 
 ## Not there yet
 

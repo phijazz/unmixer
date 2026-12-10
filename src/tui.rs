@@ -1,4 +1,4 @@
-//! Text-mode interface (`macmixer --tui`): the same mixer, drawn in a terminal.
+//! Text-mode interface (`unmixer --tui`): the same mixer, drawn in a terminal.
 
 use std::io;
 use std::sync::atomic::Ordering::Relaxed;
@@ -351,7 +351,7 @@ fn draw(f: &mut Frame, app: &App, ui: &mut Ui) {
 
     let driver = if app.driver.is_some() || !cfg!(target_os = "macos") { "" } else { " · virtual driver not installed" };
     let head = format!(
-        " MacMixer · {} input{} · {} output{} · {} frames{driver}",
+        " UnMixer · {} input{} · {} output{} · {} frames{driver}",
         n_in,
         if n_in == 1 { "" } else { "s" },
         app.buses.len(),
@@ -643,7 +643,7 @@ fn on_key(app: &mut App, ui: &mut Ui, key: KeyEvent) {
                     } else if app.driver.is_some() || app.buses[j].cfg.vslot.is_some() {
                         app.apply(Action::ToggleVirtual(j));
                     } else {
-                        ui.msg = "The MacMixer audio driver is not installed. Run ./install.sh to install it.".into();
+                        ui.msg = "The UnMixer audio driver is not installed. Run ./install.sh to install it.".into();
                     }
                 }
                 _ => {}
@@ -737,7 +737,7 @@ pub fn run(mut app: App) -> io::Result<()> {
 /// One frame as plain text (`--tui-dump <columns> <rows>`), for UI tests.
 pub fn dump(mut app: App, width: u16, height: u16) -> String {
     let mut ui = Ui::new();
-    if let Ok(mode) = std::env::var("MACMIXER_TUI_MODE") {
+    if let Ok(mode) = std::env::var("UNMIXER_TUI_MODE") {
         ui.mode = match mode.as_str() {
             "help" => Mode::Help,
             "settings" => Mode::Settings(0),
@@ -745,8 +745,8 @@ pub fn dump(mut app: App, width: u16, height: u16) -> String {
             _ => Mode::Normal,
         };
     }
-    // MACMIXER_TUI_WAIT=<ms>: let the mixer run for a while first (meters, connections).
-    let wait = std::env::var("MACMIXER_TUI_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    // UNMIXER_TUI_WAIT=<ms>: let the mixer run for a while first (meters, connections).
+    let wait = std::env::var("UNMIXER_TUI_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let until = Instant::now() + Duration::from_millis(wait);
     while Instant::now() < until {
         app.tick();
