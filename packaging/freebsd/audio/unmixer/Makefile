@@ -16,7 +16,7 @@ LIB_DEPENDS=	libjack.so:audio/jack \
 USES=		cargo
 USE_GITHUB=	yes
 GH_ACCOUNT=	phijazz
-GH_TAGNAME=	35a5e4bdcbcbbe129adcbe985c0337b874ce60a4
+GH_TAGNAME=	a2c3616d78d37dfb564f37e4d760a70de3cca76e
 
 PLIST_FILES=	bin/unmixer \
 		share/applications/unmixer.desktop \
