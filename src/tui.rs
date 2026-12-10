@@ -198,16 +198,14 @@ fn bar<'a>(level: f32, hold: f32, r: usize, h: usize) -> Span<'a> {
     }
 }
 
-fn draw_channel(f: &mut Frame, area: Rect, v: &View, selected: bool, is_output: bool) -> Rect {
+fn draw_channel(f: &mut Frame, area: Rect, v: &View, selected: bool) -> Rect {
     let w = (area.width - 2) as usize;
     let border = if selected {
         Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)
-    } else if is_output {
-        Style::new().fg(Color::Blue)
     } else {
-        Style::new().fg(Color::DarkGray)
+        Style::new()
     };
-    let title = Style::new().fg(if selected { Color::Cyan } else { Color::White }).add_modifier(Modifier::BOLD);
+    let title = if selected { Style::new().fg(Color::Cyan) } else { Style::new() }.add_modifier(Modifier::BOLD);
     let block = Block::new().borders(Borders::ALL).border_style(border).title(Span::styled(fit(&v.title, w), title));
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -217,10 +215,11 @@ fn draw_channel(f: &mut Frame, area: Rect, v: &View, selected: bool, is_output: 
     if h > 0 {
         let marks = labels(h);
         let fader_row = row_of(db_to_pos(v.db), h);
-        let dim = Style::new().fg(Color::DarkGray);
+        // The terminal's own text colour: dark grey is unreadable with some themes.
+        let dim = Style::new();
         for r in 0..h {
             let fader = if r == fader_row {
-                Span::styled("◆", Style::new().fg(if selected { Color::Cyan } else { Color::White }))
+                Span::styled("◆", if selected { Style::new().fg(Color::Cyan) } else { Style::new() }.add_modifier(Modifier::BOLD))
             } else {
                 Span::styled("│", dim)
             };
@@ -241,7 +240,7 @@ fn draw_channel(f: &mut Frame, area: Rect, v: &View, selected: bool, is_output: 
     } else if peak > MIN_DB {
         Style::new()
     } else {
-        Style::new().fg(Color::DarkGray)
+        Style::new()
     };
     lines.push(Line::styled(format!("{:>w$}", format!("peak {}", db_text(peak))), peak_style));
     lines.push(match v.pan {
@@ -254,7 +253,7 @@ fn draw_channel(f: &mut Frame, area: Rect, v: &View, selected: bool, is_output: 
         None => Line::raw(""),
     });
     let on = |active: bool, color: Color| {
-        if active { Style::new().fg(Color::Black).bg(color).add_modifier(Modifier::BOLD) } else { Style::new().fg(Color::DarkGray) }
+        if active { Style::new().fg(Color::Black).bg(color).add_modifier(Modifier::BOLD) } else { Style::new() }
     };
     let mut flags = vec![Span::styled(" M ", on(v.mute, Color::Red))];
     if let Some(solo) = v.solo {
@@ -263,7 +262,7 @@ fn draw_channel(f: &mut Frame, area: Rect, v: &View, selected: bool, is_output: 
     }
     lines.push(Line::from(flags));
     if let Some(sends) = v.sends {
-        let mut spans = vec![Span::styled(">", Style::new().fg(Color::DarkGray))];
+        let mut spans = vec![Span::styled(">", Style::new())];
         for (j, s) in sends.iter().enumerate().take(w.saturating_sub(1)) {
             let label = if j < 9 { format!("{}", j + 1) } else { "+".into() };
             spans.push(Span::styled(label, on(*s, Color::Green)));
@@ -382,7 +381,7 @@ fn draw(f: &mut Frame, app: &App, ui: &mut Ui) {
             break;
         }
         let rect = Rect { x: body.x + x, y: body.y, width: CW, height: body.height };
-        let meter = draw_channel(f, rect, v, k == ui.sel, k >= n_in);
+        let meter = draw_channel(f, rect, v, k == ui.sel);
         ui.hit.push((rect, meter, k));
     }
 
@@ -393,7 +392,7 @@ fn draw(f: &mut Frame, app: &App, ui: &mut Ui) {
         _ if n_in == 0 => " Press i to add an input channel, then Enter to pick its source.   ? help   q quit".to_string(),
         _ => " ? help  q quit  ←→ select  ↑↓ level  Enter source/device  m mute  s solo  1-9 sends  i/o add  x remove  , settings".to_string(),
     };
-    f.render_widget(Paragraph::new(text).style(Style::new().fg(Color::Gray)), foot);
+    f.render_widget(Paragraph::new(text).style(Style::new()), foot);
 
     match &ui.mode {
         Mode::List { title, items, cur } => {
@@ -402,7 +401,7 @@ fn draw(f: &mut Frame, app: &App, ui: &mut Ui) {
         Mode::Settings(cur) => {
             let mut lines = cursor_lines(settings_items(app).into_iter().map(|(_, text)| text), *cur);
             lines.push(Line::raw(""));
-            lines.push(Line::styled(" ↑↓ select   ←→ change   Esc close ", Style::new().fg(Color::DarkGray)));
+            lines.push(Line::styled(" ↑↓ select   ←→ change   Esc close ", Style::new()));
             popup(f, "Settings", lines, Some(*cur));
         }
         Mode::Confirm => {
