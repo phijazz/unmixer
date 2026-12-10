@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MacMixer
+GenericName=Audio Mixer
+Comment=Mixer for JACK and PipeWire in the spirit of jack_mixer
+Exec=macmixer
+Icon=macmixer
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=jack;pipewire;mixer;audio;

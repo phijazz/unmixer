@@ -720,6 +720,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("MacMixer")
+            // Matches the desktop file on Linux and FreeBSD (window icon, grouping).
+            .with_app_id("macmixer")
             // Empty icon data: keep the application bundle's own icon.
             .with_icon(egui::IconData::default()).with_inner_size([900.0, 500.0]).with_min_inner_size([420.0, 340.0]),
         ..Default::default()
