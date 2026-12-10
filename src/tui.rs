@@ -190,7 +190,7 @@ fn bar<'a>(level: f32, hold: f32, r: usize, h: usize) -> Span<'a> {
     }
     let hp = pos_of(hold);
     if hp > 0.0 && hp >= lo && hp < lo + step {
-        Span::styled("▔▔", Style::new().fg(color))
+        Span::styled("━━", Style::new().fg(color).add_modifier(Modifier::BOLD))
     } else {
         Span::styled("  ", Style::new())
     }
@@ -234,10 +234,14 @@ fn draw_channel(f: &mut Frame, area: Rect, v: &View, selected: bool, is_output: 
     }
     lines.push(Line::raw(format!("{:>w$}", format!("{} dB", db_text(v.db)))));
     let peak = if v.meter.max > 0.0 { to_db(v.meter.max) } else { MIN_DB };
-    lines.push(Line::styled(
-        format!("{:>w$}", format!("pk {}", db_text(peak))),
-        Style::new().fg(if peak > 0.0 { Color::Red } else { Color::DarkGray }),
-    ));
+    let peak_style = if peak > 0.0 {
+        Style::new().fg(Color::Red).add_modifier(Modifier::BOLD)
+    } else if peak > MIN_DB {
+        Style::new()
+    } else {
+        Style::new().fg(Color::DarkGray)
+    };
+    lines.push(Line::styled(format!("{:>w$}", format!("peak {}", db_text(peak))), peak_style));
     lines.push(match v.pan {
         Some(pan) => {
             let n = w.saturating_sub(4).max(1);
