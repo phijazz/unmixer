@@ -707,6 +707,23 @@ fn write_bmp(path: &str, img: &egui::ColorImage) {
 
 fn main() -> eframe::Result {
     #[cfg(target_os = "macos")]
+    if std::env::args().any(|a| a == "--uninstall") {
+        // The uninstaller is shipped inside the application bundle.
+        use std::os::unix::process::CommandExt;
+        let script = std::env::current_exe()
+            .and_then(|p| p.canonicalize())
+            .ok()
+            .and_then(|p| Some(p.parent()?.parent()?.join("Resources/uninstall.sh")))
+            .filter(|p| p.exists());
+        let Some(script) = script else {
+            eprintln!("unmixer: no uninstaller here (not run from UnMixer.app); use ./uninstall.sh from the sources.");
+            std::process::exit(1);
+        };
+        let err = std::process::Command::new("/bin/sh").arg(script).exec();
+        eprintln!("unmixer: {err}");
+        std::process::exit(1);
+    }
+    #[cfg(target_os = "macos")]
     if std::env::args().any(|a| a == "--driver-status") {
         match vdev::plugin() {
             Some(id) => {

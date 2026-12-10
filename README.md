@@ -71,7 +71,8 @@ attached to the bundle.
 
 `./package.sh` builds the graphical installer (`target/UnMixer-<version>.pkg`).
 
-To uninstall the application and the driver: `./uninstall.sh`.
+To uninstall the application, the command and the driver: `unmixer --uninstall`
+(or `./uninstall.sh` from the sources). It asks whether to keep the saved setup.
 
 ## Linux and FreeBSD
 
@@ -100,6 +101,8 @@ cargo build --release
 target/release/unmixer          # window
 target/release/unmixer --tui    # text mode
 ```
+
+To uninstall: `sudo pacman -R unmixer-git` on Arch, `pkg delete unmixer` on FreeBSD.
 
 Needed at run time: a JACK library — `pipewire-jack` with PipeWire, or `jack2`. The
 configuration is kept in `~/.config/unmixer/config.json`.
