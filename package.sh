@@ -17,6 +17,9 @@ cat > "$WORK/scripts/postinstall" <<'EOS'
 #!/bin/sh
 # The application and its driver were called MacMixer before: remove that version.
 rm -rf /Applications/MacMixer.app /Library/Audio/Plug-Ins/HAL/MacMixer.driver
+# The "unmixer" command (unmixer --tui for the text mode).
+mkdir -p /usr/local/bin
+ln -sf /Applications/UnMixer.app/Contents/MacOS/unmixer /usr/local/bin/unmixer
 # Restart the system audio service so that it loads the new driver.
 killall coreaudiod 2>/dev/null || true
 exit 0
@@ -30,6 +33,8 @@ running applications, mixed into any number of output channels.</p>
 <p>This installer puts:</p>
 <ul>
 <li>the application in <tt>/Applications</tt>;</li>
+<li>the <tt>unmixer</tt> command in <tt>/usr/local/bin</tt> (<tt>unmixer --tui</tt> runs the
+mixer in a terminal);</li>
 <li>the UnMixer virtual audio driver in <tt>/Library/Audio/Plug-Ins/HAL</tt>. It lets
 other applications use a UnMixer output as their audio input.</li>
 </ul>

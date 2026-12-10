@@ -111,8 +111,11 @@ Tested on Linux with PipeWire. The FreeBSD build has not been tried yet.
 The same mixer runs in a terminal, with the same configuration file:
 
 ```sh
-/Applications/UnMixer.app/Contents/MacOS/unmixer --tui
+unmixer --tui
 ```
+
+(On macOS the installers put the `unmixer` command in `/usr/local/bin`; it is the
+program inside `UnMixer.app`.)
 
 The display is refreshed ten times per second.
 

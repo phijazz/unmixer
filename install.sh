@@ -41,6 +41,16 @@ rm -rf "$HOME/Applications/MacMixer.app" /Applications/MacMixer.app 2>/dev/null 
 ditto target/UnMixer.app "$DEST/UnMixer.app"
 echo "Installed: $DEST/UnMixer.app"
 
+# The "unmixer" command (unmixer --tui for the text mode).
+BIN="$DEST/UnMixer.app/Contents/MacOS/unmixer"
+if [ "$(readlink /usr/local/bin/unmixer 2>/dev/null)" != "$BIN" ]; then
+    if ! { mkdir -p /usr/local/bin && ln -sf "$BIN" /usr/local/bin/unmixer; } 2>/dev/null; then
+        echo "Adding the unmixer command to /usr/local/bin (administrator password required)."
+        sudo sh -c "mkdir -p /usr/local/bin && ln -sf '$BIN' /usr/local/bin/unmixer" \
+            || echo "Command not installed; run it as $BIN"
+    fi
+fi
+
 # 4. Virtual audio driver (optional): lets other applications record UnMixer outputs.
 HAL=/Library/Audio/Plug-Ins/HAL
 if cmp -s target/UnMixer.driver/Contents/MacOS/UnMixerDriver "$HAL/UnMixer.driver/Contents/MacOS/UnMixerDriver"; then

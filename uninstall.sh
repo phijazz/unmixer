@@ -3,6 +3,9 @@
 HAL=/Library/Audio/Plug-Ins/HAL
 rm -rf /Applications/UnMixer.app "$HOME/Applications/UnMixer.app"
 echo "Removed the application."
+if [ -L /usr/local/bin/unmixer ]; then
+    rm -f /usr/local/bin/unmixer 2>/dev/null || sudo rm -f /usr/local/bin/unmixer
+fi
 # Leftovers from the time the application was called MacMixer.
 rm -rf "$HOME/Applications/MacMixer.app" /Applications/MacMixer.app 2>/dev/null || true
 if [ -d "$HAL/MacMixer.driver" ] || [ -d /Applications/MacMixer.app ]; then
